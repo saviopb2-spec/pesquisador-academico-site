@@ -1,0 +1,38 @@
+PESQUISADOR ACADEMICO - VERSAO "SITE COMPARTILHADO"
+=====================================================
+
+O que tem nesta pasta
+----------------------
+- pesquisador.py            -> EXATAMENTE o mesmo arquivo da sua versao 5 (nao foi alterado em nada).
+- servidor_multiusuario.py  -> arquivo NOVO. Faz varios amigos usarem o mesmo site ao mesmo tempo,
+                               cada um com a propria chave e os proprios relatorios, sem um ver o
+                               do outro.
+- requirements.txt          -> lista das 3 bibliotecas que o programa precisa (anthropic, requests,
+                               pypdf). Os servicos de hospedagem leem este arquivo sozinhos.
+
+O que foi testado aqui
+------------------------
+Testei (com uma IA "de mentira", ja que aqui nao tenho internet para a de verdade) que:
+- cada amigo que abre o site ganha um cookie proprio, diferente de todo mundo;
+- a chave de API que um amigo digita fica só com ele, nunca aparece pra outro;
+- os relatorios de um amigo ficam numa pasta só dele, dentro de "resultados_sessoes";
+- um amigo pesquisando nao trava a pesquisa dos outros.
+
+O que NAO foi testado ainda
+-----------------------------
+Uma pesquisa de verdade, de ponta a ponta, com a chave de API real e os sites academicos de
+verdade (isso só dá para testar depois de publicado, ou numa conversa com acesso à internet
+liberado). O comportamento da pesquisa em si (perfis, relatorio, "Buscar mais" etc.) é
+exatamente o mesmo da sua versao 5 local, porque o arquivo pesquisador.py nao mudou nada.
+
+Como rodar (depois de publicado num site de hospedagem)
+----------------------------------------------------------
+Comando para iniciar:      python servidor_multiusuario.py
+Comando para instalar:     pip install -r requirements.txt
+A porta é lida automaticamente da variável de ambiente PORT (os serviços de hospedagem já
+fazem isso sozinhos).
+
+Proximo passo
+---------------
+Publicar isto num servico de hospedagem (ex.: GitHub + Render), para gerar um link que
+qualquer amigo abre no celular. Posso te guiar nisso passo a passo quando quiser.
