@@ -159,6 +159,25 @@ class ManipuladorWebCompartilhado(pa.ManipuladorWeb):
         _sessao_atual.set(self._sessao_id_desta_pagina)
         return GERENCIADOR._sessoes[self._sessao_id_desta_pagina]
 
+    def _executar(self, nome, dados):
+        # Igual ao original, só que "Encerrar programa" aqui nunca derruba o
+        # servidor inteiro (isso afetaria todo mundo que estiver usando o
+        # site ao mesmo tempo). Só esquece a sessão de quem clicou.
+        self.app.registrar_sinal()
+        metodo = getattr(self.app, nome)
+        status = 200
+        try:
+            resposta = metodo() if dados is None else metodo(dados)
+        except pa.ErroAmigavel as erro:
+            resposta = {"ok": False, "erro": str(erro), "precisa_chave": isinstance(erro, pa.ErroChaveInvalida)}
+        except Exception as erro:
+            status = 500
+            resposta = {"ok": False, "erro": f"Erro inesperado no programa: {type(erro).__name__}: {str(erro)[:300]}"}
+        self._json(status, resposta)
+        if nome == "api_encerrar":
+            with GERENCIADOR._trava:
+                GERENCIADOR._sessoes.pop(self._sessao_id_desta_pagina, None)
+
     def _responder(self, status, corpo, tipo, csp=None):
         self.send_response(status)
         if self._definir_cookie:
