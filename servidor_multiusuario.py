@@ -24,8 +24,10 @@ import contextvars
 import http.cookies
 import http.server
 import os
+import re
 import secrets
 import threading
+from urllib.parse import unquote, urlparse
 
 import pesquisador as pa
 
@@ -105,6 +107,61 @@ GERENCIADOR = GerenciadorSessoes()
 
 
 # =============================================================================
+# 2.5) Botão "Baixar relatório": o original só tem "Abrir o relatório completo"
+#      (abre numa aba, pra ver na tela). No site, cada amigo também precisa
+#      conseguir salvar o relatório no celular/computador dele, já que os
+#      arquivos no servidor podem ser apagados quando o site hiberna (plano
+#      gratuito). Aqui a gente pega o HTML que o pesquisador.py já gera e só
+#      acrescenta um botão e uns links a mais — sem editar pesquisador.py.
+# =============================================================================
+
+_BOTAO_ABRIR = ('<a id="link-relatorio" class="botao principal grande" href="#" target="_blank" '
+                'rel="noopener">Abrir o relatório completo</a>')
+_BOTAO_ABRIR_E_BAIXAR = (_BOTAO_ABRIR +
+    '<a id="link-relatorio-baixar" class="botao grande" href="#" download>Baixar relatório</a>')
+
+_JS_RESULTADO_ORIGINAL = ("if (String(res.relatorio_url).indexOf('/relatorio/') === 0) "
+                          "{ $('link-relatorio').href = res.relatorio_url; }")
+_JS_RESULTADO_NOVO = (_JS_RESULTADO_ORIGINAL +
+    " if (String(res.relatorio_url).indexOf('/relatorio/') === 0) "
+    "{ $('link-relatorio-baixar').href = res.relatorio_url.replace('/relatorio/', '/baixar/'); }")
+
+_JS_ANTERIORES_ORIGINAL = "if (String(a.url).indexOf('/relatorio/') === 0) { link.href = a.url; }"
+_JS_ANTERIORES_NOVO = (_JS_ANTERIORES_ORIGINAL +
+    " if (String(a.url).indexOf('/relatorio/') === 0) { "
+    "var baixar = criar('a', 'dica-inline', 'baixar'); baixar.href = a.url.replace('/relatorio/', '/baixar/'); "
+    "baixar.setAttribute('download', ''); li.appendChild(document.createTextNode(' \\u00b7 ')); "
+    "li.appendChild(baixar); }")
+
+
+def _pagina_app_com_download(token):
+    """O mesmo pagina_app(token) do pesquisador.py, com um botão/link de
+    download a mais colado por cima (substituição de texto simples). Se o
+    HTML original mudar numa versão futura e esses trechos não baterem mais,
+    o site continua funcionando normalmente — só sem o botão extra."""
+    html = pa.pagina_app(token)
+    html = html.replace(_BOTAO_ABRIR, _BOTAO_ABRIR_E_BAIXAR, 1)
+    html = html.replace(_JS_RESULTADO_ORIGINAL, _JS_RESULTADO_NOVO, 1)
+    html = html.replace(_JS_ANTERIORES_ORIGINAL, _JS_ANTERIORES_NOVO, 1)
+    return html
+
+
+_NOME_INVALIDO = re.compile(r"[^A-Za-z0-9_-]+")
+
+
+def _nome_amigavel_do_download(pasta, arquivo):
+    """Nome de arquivo mais legível pro download (em vez de 'relatorio.html')."""
+    m = pa.NOME_PASTA.match(pasta)
+    base = _NOME_INVALIDO.sub("-", m.group(7)).strip("-") if m else "relatorio"
+    base = base or "relatorio"
+    sufixo = ""
+    m2 = pa.ARQUIVO_RELATORIO.match(arquivo)
+    if m2 and m2.group(1):
+        sufixo = f"-mais-buscas-{m2.group(1)}"
+    return f"relatorio-{base}{sufixo}.html"
+
+
+# =============================================================================
 # 3) O manipulador HTTP: igual ao original, só trocando "qual é a sessão de
 #    quem está pedindo" e liberando o acesso vindo de fora do computador
 #    (o original só aceitava 127.0.0.1/localhost de propósito).
@@ -120,6 +177,23 @@ class ManipuladorWebCompartilhado(pa.ManipuladorWeb):
     def do_GET(self):
         self._sessao_id_desta_pagina = None
         self._definir_cookie = False
+        caminho = urlparse(self.path).path
+        if caminho in ("/", "/index.html"):
+            self.app.registrar_sinal()
+            pagina = _pagina_app_com_download(self.app.token)
+            return self._responder(200, pagina.encode("utf-8"), "text/html; charset=utf-8", pa.CSP_APP)
+        if caminho.startswith("/baixar/"):
+            self.app.registrar_sinal()
+            partes = caminho.split("/")
+            if len(partes) == 4:
+                pasta, arquivo_pedido = unquote(partes[2]), unquote(partes[3])
+                arquivo = self.app.arquivo_relatorio(pasta, arquivo_pedido)
+                if arquivo is not None:
+                    nome = _nome_amigavel_do_download(pasta, arquivo_pedido)
+                    extras = {"Content-Disposition": f'attachment; filename="{nome}"'}
+                    return self._responder(200, arquivo.read_bytes(), "text/html; charset=utf-8",
+                                           pa.CSP_RELATORIO, extra_headers=extras)
+            return self._texto(404, "Relatório não encontrado.")
         return super().do_GET()
 
     def do_POST(self):
@@ -178,7 +252,7 @@ class ManipuladorWebCompartilhado(pa.ManipuladorWeb):
             with GERENCIADOR._trava:
                 GERENCIADOR._sessoes.pop(self._sessao_id_desta_pagina, None)
 
-    def _responder(self, status, corpo, tipo, csp=None):
+    def _responder(self, status, corpo, tipo, csp=None, extra_headers=None):
         self.send_response(status)
         if self._definir_cookie:
             bolo = http.cookies.SimpleCookie()
@@ -197,6 +271,9 @@ class ManipuladorWebCompartilhado(pa.ManipuladorWeb):
         self.send_header("Referrer-Policy", "no-referrer")
         if csp:
             self.send_header("Content-Security-Policy", csp)
+        if extra_headers:
+            for chave, valor in extra_headers.items():
+                self.send_header(chave, valor)
         self.end_headers()
         self.wfile.write(corpo)
 
