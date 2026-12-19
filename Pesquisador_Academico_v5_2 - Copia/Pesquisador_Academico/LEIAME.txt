@@ -1,0 +1,674 @@
+﻿PESQUISADOR ACADÊMICO · VERSÃO 5.2 · GUIA PARA INICIANTES (WINDOWS)
+=================================================================
+
+O que este programa faz
+-----------------------
+Você descreve sua pesquisa numa tela com botões, no navegador. O programa:
+  1. usa uma IA para criar boas consultas de busca e para sugerir as
+     PALAVRAS-CHAVE do seu tema (em português e em inglês), que você pode
+     usar em portais que o programa não vasculha sozinho;
+  2. busca artigos, livros, capítulos e teses REAIS na OpenAlex (base aberta
+     com milhões de publicações) e na BDTD (teses e dissertações
+     brasileiras) e, se você ligar, também em repositórios e revistas
+     pequenas (as "fontes extras", em teste);
+  3. usa uma IA mais barata para ler o título e o resumo de cada trabalho,
+     dar uma nota de 0 a 10, traduzir o título e fazer um resumo curto em
+     PORTUGUÊS;
+  4. se você pedir, baixa e lê o TEXTO COMPLETO dos melhores trabalhos de
+     acesso aberto (grátis) e confirma ou corrige a nota;
+  5. mostra um relatório com os melhores trabalhos primeiro, com botões para
+     continuar a pesquisa no Google Acadêmico, SciELO, BDTD e Portal CAPES.
+
+O programa NÃO escreve seu TCC nem seu trabalho. Ele só ajuda a decidir o que
+vale a pena ler. A IA nunca inventa referências: título, autores, ano e link
+vêm sempre das bases (OpenAlex, BDTD e, se ligadas, as fontes extras).
+
+
+O QUE MUDOU NA VERSÃO 5.2
+-------------------------
+- COMO USAR: botão "Como usar" no topo da tela, com a explicação do
+  programa inteiro. Ele abre por cima do formulário, sem apagar nada.
+- Botão "?" ao lado de cada campo do formulário: clique para ver uma
+  explicação curta daquele campo.
+- DOAJ: se a busca não trouxer nada (ou se os filtros tirarem tudo), ele
+  tenta de novo com menos palavras, até ficar só o assunto principal
+  (ex.: só "lobo-guará").
+- Quadro "Fontes extras": agora mostra quanto cada site devolveu e quanto
+  sobrou depois dos filtros (ano mínimo e campo 6).
+
+
+O QUE MUDOU NA VERSÃO 5.1
+-------------------------
+- INTERROMPER PESQUISA: durante a pesquisa, o botão "Interromper pesquisa"
+  para tudo. O programa termina o passo que está fazendo (pode levar alguns
+  segundos), não salva nada e volta ao formulário. O que já foi gasto até
+  ali não volta.
+- DOAJ: agora busca com menos palavras, então passa a encontrar trabalhos.
+- Leitura completa: ler o texto inteiro não dá ponto a mais. A nota só sobe
+  se o texto mostrar que o trabalho atende melhor aos assuntos.
+- A IA recebe os trabalhos em ordem embaralhada, para a posição na lista não
+  influenciar a nota.
+- TRABALHO RETRATADO: quando a OpenAlex informa que um trabalho foi
+  cancelado depois de publicado (por erro ou problema no estudo), ele ganha
+  uma etiqueta vermelha e o relatório avisa no topo. O programa só informa:
+  a decisão de usar ou não é sua.
+
+
+O QUE MUDOU NA VERSÃO 5
+-----------------------
+- IDIOMA E REGIÃO (campo 6): duas caixinhas novas no lugar das antigas.
+    "Dar prioridade a trabalhos brasileiros": os trabalhos feitos no Brasil
+    (em português ou em outro idioma) vêm primeiro; os de outros países
+    continuam aparecendo, depois deles.
+    "Apenas trabalhos em português": só trabalhos escritos em português, de
+    qualquer país.
+    As duas juntas: só trabalhos em português feitos no Brasil.
+    Nenhuma marcada: vale qualquer idioma e qualquer país (os títulos e os
+    resumos aparecem em português do mesmo jeito).
+  Uma linha embaixo das caixinhas diz o que está valendo. Quer um país
+  específico? Escreva o país nos assuntos (ex.: "serpentes do Peru").
+  As teses da BDTD agora entram em toda pesquisa.
+- "Me ajude a descrever": agora dá para marcar MAIS DE UMA resposta em cada
+  pergunta e ainda escrever a sua. A IA também sugere como marcar o campo 6
+  e explica o motivo (você pode mudar).
+- BUSCAR MAIS: na tela final (e em "Pesquisas anteriores") há o botão
+  "Buscar mais". Ele faz uma nova busca sobre o mesmo tema, pula TODOS os
+  trabalhos que já apareceram e cria um relatório novo. Veja a seção
+  "BUSCAR MAIS".
+- FONTES EXTRAS (campo 7, em teste): o programa pode pesquisar também no
+  Oasisbr, na Embrapa (Alice e Infoteca-e), no Europe PMC, no DOAJ e no
+  Zenodo. Vem desligado. Veja a seção "FONTES EXTRAS (EM TESTE)".
+- A leitura completa agora é o campo 8.
+
+
+Novidades da versão 4 (para quem vem da versão 3)
+-------------------------------------------------
+- SEM JANELA PRETA: o programa abre direto na página do navegador. Aparece
+  só uma janelinha por alguns segundos, que fecha sozinha. Veja "SEM JANELA
+  PRETA: COMO FUNCIONA" mais abaixo (inclui como criar um atalho na Área de
+  Trabalho).
+- PALAVRAS-CHAVE DO TEMA: a IA lê o que você escreveu no formulário e sugere
+  palavras para procurar em outros portais: cada palavra em português vem
+  junto com os equivalentes em inglês, e há buscas prontas para colar (por
+  exemplo "serpentes urbanas" AND seca). Cada uma tem botão "Copiar" e botões
+  que abrem o Google Acadêmico, a SciELO, a BDTD e o Portal CAPES já com a
+  busca preenchida. Aparecem no começo do relatório e na tela final.
+- Botão "Só me dê as palavras-chave" (ao lado de "Ver custo e começar"): faz
+  só isso, sem buscar nem avaliar trabalhos. Leva uns 10 segundos e custa
+  menos de 1 centavo de dólar.
+- CITAÇÕES E ORDEM: cada trabalho do relatório mostra quantas vezes foi
+  citado, e um menu "Ordem dos trabalhos" deixa trocar a ordem dentro de cada
+  grupo (nota, citações ou ano, nos dois sentidos). Veja "COMO LER O
+  RELATÓRIO".
+
+
+Novidades da versão 3 (para quem vem da versão 1 ou 2)
+------------------------------------------------------
+- "Me ajude a descrever": você escreve a ideia solta, a IA faz 2 ou 3
+  perguntas (é só clicar nas respostas) e preenche o formulário para você
+  revisar. Custa menos de 1 centavo de dólar.
+- Exemplos na tela: um bom e um fraco ao lado de cada campo, e o botão
+  "Ver um exemplo preenchido" (não custa nada).
+- "Sugerir o que deixar de fora": a IA sugere assuntos que costumam atrapalhar
+  a busca; você marca os que quiser e eles entram no campo 4.
+- LEITURA COMPLETA (opcional, hoje no campo 8): o programa lê o texto inteiro
+  dos melhores trabalhos de acesso aberto e dá uma nota revisada. Veja a seção
+  "LEITURA COMPLETA" mais abaixo.
+- O relatório agora tem três grupos, todos com nota de 0 a 10: "Lidos por
+  completo", "Lidos em parte" e "Avaliados só pelo resumo", mais uma lista
+  "Os melhores de todos os grupos" no topo.
+- "Algum resultado não tem nada a ver?": na tela final você marca os trabalhos
+  que não combinam e a IA reavalia os outros, sem refazer as buscas.
+- O botão "Procurar no CAPES" agora abre a busca do portal já com o título
+  do trabalho (o título também é copiado, por garantia).
+
+
+=====================================================================
+PASSO 1 · ATUALIZAR (para quem já usava uma versão anterior)
+=====================================================================
+Você já tem o Python, as bibliotecas e a chave. Só precisa trocar os arquivos.
+0. Feche o programa antigo, se ele estiver aberto: clique em "Encerrar
+   programa" na página dele (ou feche a janela preta, se ela existir).
+   Assim você não fica com dois programas abertos ao mesmo tempo.
+1. Clique com o botão direito no arquivo Pesquisador_Academico_v5_2.zip e
+   escolha "Extrair tudo...". Abra a pasta que foi extraída.
+2. Entre na pasta Pesquisador_Academico, selecione os 3 arquivos
+   (Abrir_Pesquisador, pesquisador e LEIAME) e copie (Ctrl+C).
+3. Abra a pasta do programa que você já tem (aquela onde está a pasta
+   "resultados") e cole (Ctrl+V).
+4. Quando o Windows perguntar, escolha "Substituir os arquivos no destino".
+Assim os relatórios antigos continuam na pasta "resultados" e aparecem na tela.
+Eles continuam abrindo. O botão "Buscar mais" só aparece nas pesquisas feitas
+a partir da versão 5 (as antigas não guardaram a lista do que já apareceu).
+Se você vem da versão 1 ou 2, na primeira vez o programa instala sozinho a
+biblioteca que lê PDFs (leva cerca de um minuto, precisa de internet).
+
+Primeira vez num computador novo? Faça antes o "PRIMEIRA INSTALAÇÃO", no fim
+deste arquivo.
+
+
+=====================================================================
+PASSO 2 · ABRIR O PROGRAMA
+=====================================================================
+Dê dois cliques no arquivo  Abrir_Pesquisador
+(o Windows pode mostrar o nome como "Abrir_Pesquisador.bat" e o tipo como
+"Arquivo em Lotes do Windows").
+
+- Na primeira vez, o Windows pode mostrar "O Windows protegeu o computador".
+  Isso acontece com arquivos baixados da internet. Clique em
+  "Mais informações" e depois em "Executar assim mesmo".
+- Uma janelinha preta aparece por alguns segundos e fecha sozinha. Ela só
+  confere se está tudo certo. Na primeira vez pode instalar complementos:
+  espere terminar, isso pode levar um ou dois minutos.
+- Depois a tela do programa abre no seu navegador. NÃO existe mais uma
+  janela preta para manter aberta: o programa continua funcionando
+  "escondido" enquanto você usa a página.
+- Para encerrar: botão "Encerrar programa" na página. Se você esquecer, ele
+  se desliga sozinho (veja "SEM JANELA PRETA: COMO FUNCIONA").
+- Se você der dois cliques de novo com o programa já aberto, ele não abre um
+  segundo programa: só abre a mesma página outra vez.
+
+
+=====================================================================
+PASSO 3 · USAR
+=====================================================================
+1. Chave da IA (só na primeira vez): cole a chave (começa com sk-ant-) e
+   clique em "Conferir chave". Se marcar "Lembrar a chave neste computador",
+   não vai precisar colar de novo.
+2. Escolha para que é a pesquisa: TCC, Estudo livre ou Trabalho de grupo.
+3. Não sabe como explicar o que quer? Use a caixa "Não sabe como explicar o
+   que quer? Eu ajudo":
+     a) escreva a ideia do seu jeito (pode ser só "cobras na cidade");
+     b) clique em "Me ajude a descrever";
+     c) clique nas respostas das perguntas que aparecerem (pode marcar mais de
+        uma, pular as que não souber ou escrever a sua própria resposta);
+     d) clique em "Preencher o formulário para mim";
+     e) LEIA o que a IA escreveu nos campos 2, 3 e 4 e mude o que quiser. A
+        IA também sugere como marcar o campo 6 e diz o motivo.
+   Quer só ver como se preenche? Clique em "Ver um exemplo preenchido". Para
+   começar do zero, clique em "Limpar o formulário".
+4. Escreva (ou revise) o tema, os assuntos (um por linha, até 10) e o que
+   NÃO interessa. Dica: no campo 4, o botão "Sugerir o que deixar de fora"
+   mostra caixinhas; marque as que quiser e elas entram no campo.
+5. Ano mínimo: a escolha é sua. Para temas que precisam de fontes antigas
+   (história, por exemplo), use um ano antigo ou marque "Sem limite de ano".
+6. Idioma e região: sem marcar nada, vale qualquer idioma e qualquer país
+   (o resumo sai em português do mesmo jeito). Marque "Dar prioridade a
+   trabalhos brasileiros" quando o tema depende do Brasil (bioma, doença,
+   lei, educação, história...). Marque "Apenas trabalhos em português" só se
+   quiser mesmo só material em português. A linha embaixo das caixinhas diz
+   o que está valendo.
+7. Fontes extras (opcional, em teste): marque para pesquisar também no
+   Oasisbr, na Embrapa, no Europe PMC, no DOAJ e no Zenodo. Leva alguns
+   minutos a mais. Veja a seção FONTES EXTRAS.
+8. Leitura completa (opcional): marque se quiser que o programa leia o texto
+   inteiro dos melhores trabalhos de acesso aberto. Leva mais tempo.
+9. Clique em "Ver custo e começar". Confira o custo e o tempo e clique em
+   "Começar a pesquisa". Nada é gasto antes disso.
+   Só quer as palavras-chave do tema, para procurar em outros portais?
+   Preencha os campos 2 e 3 (e o 4, se quiser) e clique em "Só me dê as
+   palavras-chave". Em uns 10 segundos a lista aparece; nada é pesquisado nem
+   salvo. Clique em "Voltar ao formulário" quando terminar.
+10. Acompanhe a barra de progresso. No fim, clique em
+   "Abrir o relatório completo".
+11. Algum trabalho não tem nada a ver? Na tela final, marque as caixinhas
+   desses trabalhos (e/ou escreva um ajuste, ex.: "menos sobre veneno, mais
+   sobre manejo") e clique em "Ver custo do ajuste". A IA reavalia os mesmos
+   trabalhos, sem refazer as buscas nem baixar nada de novo, e gera um novo
+   relatório.
+12. Quer MAIS trabalhos sobre o mesmo tema? Na tela final, clique em "Ver
+   custo de buscar mais". Veja a seção BUSCAR MAIS.
+13. Para sair: botão "Encerrar programa". Os relatórios ficam salvos.
+
+Quando usar cada perfil:
+  TCC: revisão de literatura séria. Critério de nota rigoroso; na lista
+       principal só entram trabalhos com nota 7 ou mais.
+  Estudo livre: uma parte ESPECÍFICA de um tema, por curiosidade. As buscas
+       exploram nichos. Seja específico: em vez de "serpentes", escreva
+       "por que cobras entram em áreas urbanas na seca".
+  Trabalho de grupo: bibliografia rápida para seminário. Menos buscas, e o
+       relatório já traz uma referência pronta para copiar de cada trabalho.
+
+
+=====================================================================
+SEM JANELA PRETA: COMO FUNCIONA
+=====================================================================
+- O Abrir_Pesquisador confere se está tudo certo (por isso a janelinha que
+  aparece e some) e então abre o programa "escondido", sem janela. Você só
+  vê a página no navegador.
+- Se der algum erro, aparece uma caixinha do Windows explicando. As mensagens
+  do programa ficam no arquivo  pesquisador_log.txt  (na mesma pasta do
+  programa): abra com o Bloco de Notas. Ele só existe depois do primeiro uso
+  e o programa apaga ali qualquer chave da IA que apareça por engano.
+- O programa SE DESLIGA SOZINHO cerca de 20 minutos depois que você fecha a
+  página. Enquanto a aba estiver aberta, ele continua ligado. Ele nunca
+  desliga no meio de uma pesquisa: ela continua mesmo que você feche a aba, e
+  os 20 minutos só começam a contar quando ela termina. Se fechar a aba
+  durante uma pesquisa, dê dois cliques no Abrir_Pesquisador de novo para
+  voltar a ver o andamento ou o resultado. Se ele já tiver se desligado, o
+  relatório pronto está na pasta "resultados" e aparece em "Pesquisas
+  anteriores" na tela inicial.
+- Se você deixar a página aberta, mas o computador "dormir" (tampa fechada,
+  por exemplo), a contagem recomeça quando ele acordar.
+- O navegador pode "congelar" abas que ficam muito tempo em segundo plano.
+  Se você ficou mais de 20 minutos só lendo o relatório (que é outra aba) e
+  voltou para a tela do programa, ela pode avisar que o programa foi
+  encerrado. É normal: abra o Abrir_Pesquisador de novo. Os relatórios já
+  salvos continuam abrindo normalmente pela pasta "resultados".
+- Para ver ou fechar o programa à força: aperte Ctrl+Shift+Esc, procure por
+  "Python" (ou "pythonw") na lista e clique em "Finalizar tarefa".
+
+ATALHO NA ÁREA DE TRABALHO (opcional)
+  1. Abra a pasta do programa.
+  2. Clique com o botão direito em  Abrir_Pesquisador  e escolha
+     "Enviar para" e depois "Área de trabalho (criar atalho)". No Windows 11,
+     clique antes em "Mostrar mais opções".
+  3. Pronto: dê dois cliques no atalho que apareceu na Área de Trabalho.
+     (Se quiser, aperte F2 sobre ele para trocar o nome para "Pesquisador".)
+  4. Para a janelinha quase não aparecer: botão direito no atalho,
+     "Propriedades", em "Executar" escolha "Minimizada" e clique em OK.
+  Atenção: não arraste o arquivo Abrir_Pesquisador para a Área de Trabalho.
+  Só o ATALHO pode ficar lá. O programa precisa continuar dentro da pasta dele.
+
+Se o seu Windows não tiver o Python "sem janela" (pyw ou pythonw), o programa
+abre como na versão 3: com a janela preta, que deve ficar aberta.
+
+
+=====================================================================
+PALAVRAS-CHAVE DO TEMA
+=====================================================================
+O que são: palavras e expressões do SEU TEMA (não são títulos de trabalhos)
+para você procurar em lugares que o programa não vasculha sozinho, como o
+Google Acadêmico e o Portal CAPES.
+Como são criadas: a IA lê o que você preencheu no formulário (descrição,
+assuntos e o que NÃO interessa) e sugere termos. Cada termo em português vem
+com seu sinônimo e equivalentes em inglês no mesmo quadro. Se você desmarcou
+"Incluir trabalhos em inglês", só vêm termos em português.
+Buscas prontas para colar: juntam as palavras com AND (os dois assuntos ao
+mesmo tempo), OR (um ou outro) e aspas (a frase exata). Os portais costumam
+entender isso.
+Botões: "Copiar" copia o texto; os outros abrem o portal com a busca pronta.
+Esses botões são só links, não gastam IA.
+Onde aparecem: no começo do relatório (dentro de "Palavras-chave do seu
+tema", que dá para abrir e fechar) e na tela final. "Copiar todas as
+palavras-chave" copia a lista inteira.
+Custo: uma chamada de IA barata (menos de 1 centavo de dólar), já incluída no
+valor mostrado antes de começar.
+Cuidado: são SUGESTÕES de uma IA. Confira se fazem sentido para o seu tema e
+ajuste. Se a IA não conseguir criar a lista, a pesquisa continua normalmente
+e o relatório avisa que ficou sem essa parte.
+
+
+=====================================================================
+BUSCAR MAIS
+=====================================================================
+Para que serve: depois de uma pesquisa, buscar trabalhos NOVOS sobre o mesmo
+tema, sem ver de novo os que já apareceram.
+Como usar: na tela final, em "Quer mais trabalhos sobre este tema?", clique
+em "Ver custo de buscar mais" e depois em "Buscar mais trabalhos". Também dá
+para fazer depois, em outro dia: na tela inicial, em "Pesquisas anteriores",
+clique no botão "Buscar mais" ao lado da pesquisa.
+O que o programa faz:
+  1. usa o mesmo formulário (e os ajustes que você pediu, se pediu);
+  2. pede à IA buscas DIFERENTES das que já foram feitas;
+  3. pula TODOS os trabalhos que já apareceram nos relatórios anteriores
+     desse tema, até os de nota baixa;
+  4. se vierem poucos trabalhos novos, procura mais fundo nos resultados das
+     buscas antigas;
+  5. cria um relatório novo, numa pasta nova. Os anteriores continuam salvos.
+Dá para repetir quantas vezes quiser; cada vez pula tudo o que já apareceu.
+Se vier pouca coisa nova, o relatório avisa: costuma acontecer quando o tema
+já foi bem explorado. Aí vale mudar ou ampliar os assuntos, diminuir o ano
+mínimo ou ligar as fontes extras.
+Custo: parecido com o de uma pesquisa normal; aparece antes de começar.
+
+
+=====================================================================
+FONTES EXTRAS (EM TESTE)
+=====================================================================
+O que são: bases abertas e gratuitas, além da OpenAlex e da BDTD:
+  - Oasisbr (IBICT): repositórios e revistas de universidades e institutos
+    do Brasil, inclusive revistas pequenas e regionais;
+  - Embrapa: o Alice (publicações científicas) e a Infoteca-e (publicações
+    técnicas, como cartilhas e circulares), pelo Oasisbr;
+  - Europe PMC: saúde e ciências da vida (só trabalhos de acesso aberto);
+  - DOAJ: revistas de acesso aberto do mundo todo;
+  - Zenodo: repositório aberto internacional.
+Como ligar: marque o campo 7, "Pesquisar também em repositórios e revistas
+pequenas". Vem desligado.
+Tempo e custo: a pesquisa fica alguns minutos mais lenta. A IA avalia alguns
+trabalhos a mais (os que vieram só dessas fontes), então custa um pouco mais;
+o valor aparece antes de começar.
+Por que "em teste": o programa foi preparado a partir do jeito que cada fonte
+responde, mas ainda não foi usado de verdade com elas. No fim, a tela e o
+relatório mostram o quadro "Fontes extras (em teste)": quais funcionaram,
+quantos trabalhos cada uma encontrou e quantos entraram no relatório. Se uma
+fonte não responder, o programa avisa e segue com as outras. Anote quais
+funcionaram: isso ajuda a decidir quais ficam no programa.
+Bom saber: o Europe PMC é forte em saúde e biologia e traz pouco de outras
+áreas; o DOAJ e o Zenodo misturam todas as áreas e podem trazer coisas fora
+do tema (a IA dá nota baixa a elas).
+O que ficou de fora: a BHL (exige cadastro), o AGRIS (não tem busca para
+programas) e sites piratas, que o programa nunca usa.
+
+
+=====================================================================
+LEITURA COMPLETA (opcional)
+=====================================================================
+O que faz: depois de dar nota pelo resumo, o programa tenta baixar o texto
+dos melhores trabalhos de ACESSO ABERTO (até 20 no TCC, 15 no estudo livre
+e 10 no trabalho de grupo). Para cada um que conseguir ler, a IA escreve em
+português o objetivo, o método, os resultados e as limitações, copia os
+trechos mais importantes (com o número da página, quando é PDF) e dá uma
+nota revisada de 0 a 10. O programa confere se cada trecho existe mesmo no
+texto; o que não existir é descartado.
+
+De onde vem o texto, nesta ordem:
+  1. o PDF do trabalho;
+  2. se não houver PDF, a própria página do trabalho na internet (muitas
+     revistas, como as da SciELO, trazem o artigo inteiro escrito ali);
+  3. se nenhum dos dois servir, o trabalho fica avaliado só pelo resumo.
+
+Limites (o relatório explica o motivo em cada trabalho):
+  - Trabalhos PAGOS não são lidos. O programa nunca usa login nem senha,
+    nem os da sua universidade. Para esses, use o botão "Procurar no CAPES".
+  - Muitos links "de acesso aberto" levam à página da revista e não ao PDF.
+    Quando não dá para pegar o texto, o trabalho vai para o grupo "só pelo
+    resumo" e o motivo aparece.
+  - PDF escaneado (fotos das páginas) não tem texto: não dá para ler.
+  - Teses, livros e outros textos muito longos são lidos só em parte (o
+    começo e o fim). O relatório diz quanto foi lido.
+  - Alguns sites recusam programas. Nesse caso vale o resumo.
+  - O Google Acadêmico não é acessado pelo programa (ele proíbe). Use o
+    botão "Procurar no Google Acadêmico" do relatório.
+  - O programa faz uma pausa de poucos segundos entre dois pedidos ao mesmo
+    site, para não sobrecarregar ninguém, e desiste de sites lentos demais.
+  - Se a biblioteca de PDF não estiver instalada, só as páginas da internet
+    são lidas. Feche o programa e abra de novo pelo Abrir_Pesquisador.
+
+Privacidade: o texto dos trabalhos lidos (todos públicos, de acesso aberto)
+é enviado à IA da Anthropic só para a análise. Nada seu é enviado além do
+tema, dos assuntos e do que você escreveu no formulário.
+
+Custo e tempo: cada trabalho lido usa uma chamada de IA com o texto inteiro,
+o que custa alguns centavos de dólar a mais no total e leva vários minutos.
+O valor e o tempo aparecem na tela ANTES de você começar.
+
+
+=====================================================================
+COMO LER O RELATÓRIO
+=====================================================================
+O relatório fica salvo em:
+   (pasta do programa)\resultados\(data_hora_perfil_tema)\relatorio.html
+Cada pesquisa ganha uma pasta própria; nada é sobrescrito. As últimas
+pesquisas também aparecem em "Pesquisas anteriores", na tela inicial.
+
+- Nota (círculo): verde = 7 a 10, laranja = 5 a 6, vermelho = 0 a 4.
+- Citações: cada trabalho mostra "Citações: 123" (quantas vezes outros
+  trabalhos o citaram, segundo a OpenAlex). "Citações: —" significa que a base
+  não informa (acontece com teses e dissertações da BDTD). Esse número muda
+  com o tempo e trabalhos novos quase não têm citações ainda.
+- Ordem dos trabalhos: perto do começo há um menu com seis opções (da maior
+  para a menor nota, que é o padrão; da menor para a maior; dos mais citados
+  para os menos citados; dos menos citados para os mais citados; dos mais
+  recentes para os menos recentes; dos menos recentes para os mais recentes).
+  A ordem muda SÓ DENTRO DE CADA GRUPO: um trabalho avaliado apenas pelo
+  resumo continua na sua seção, mesmo que seja o mais citado. Ao escolher uma
+  ordem por citações aparece um aviso: "mais citados" favorece trabalhos
+  antigos, que tiveram mais tempo para ser citados. Teses ("—") ficam no fim
+  nas duas ordens por citações. Trocar a ordem não custa nada. O menu precisa
+  do navegador (não funciona em visualizadores simples de e-mail). A lista
+  de "Referências prontas para copiar" do trabalho de grupo continua por nota.
+- Com leitura completa, o relatório tem quatro partes: "Os melhores de todos
+  os grupos" (os 10 melhores, com um clique até o trabalho), "Lidos por
+  completo", "Lidos em parte" (diz quanto foi lido, ex.: "páginas 1 a 12")
+  e "Avaliados só pelo resumo". Dentro de cada grupo, do maior para o menor.
+- Nos trabalhos lidos aparecem: "O que o texto diz" (objetivo, método,
+  resultados, limitações), "Trechos importantes" com tradução e a nota
+  antes e depois da leitura ("Nota só pelo resumo" e "nota final").
+- Título: quando o original é em outra língua, aparece traduzido pela IA e,
+  logo abaixo, o "Título original". PARA CITAR, USE SEMPRE O ORIGINAL.
+- "Por que esta nota": a explicação da IA.
+- "Resumo em português": feito pela IA a partir do resumo original (só para
+  trabalhos com nota 5 ou mais). "Ver resumo original" mostra o texto da base.
+- Etiquetas: "Acesso aberto" (dá para ler grátis), "BDTD" (tese ou
+  dissertação brasileira), "SciELO", "Produção brasileira" (feito no Brasil)
+  e, com as fontes extras, o nome da fonte (ex.: "Oasisbr", "Embrapa · Alice").
+- Etiqueta vermelha "RETRATADO": o trabalho foi cancelado depois de publicado.
+  Procure o motivo antes de usar.
+- "Fontes extras (em teste)": quadro no começo do relatório quando o campo 7
+  estava marcado (veja a seção FONTES EXTRAS).
+- "busca a mais nº 1" no topo: relatório feito pelo botão "Buscar mais"; ele
+  só tem trabalhos novos.
+- Botões de cada trabalho: "Abrir o trabalho", "Ler grátis",
+  "Procurar no Google Acadêmico" e "Procurar no CAPES".
+- "Palavras-chave do seu tema": veja a seção PALAVRAS-CHAVE DO TEMA.
+- "Continue pesquisando em outras bases": as consultas que o programa usou
+  nas buscas, com botões prontos para Google Acadêmico, SciELO, BDTD e CAPES.
+- Trabalho de grupo: botões "Copiar" e "Copiar todas". ATENÇÃO: é um texto
+  citável simples, NÃO a formatação ABNT completa. Confira antes de entregar.
+
+As notas, análises, traduções e resumos são feitos por IA. Ajudam a decidir o
+que ler primeiro, mas NÃO substituem a leitura.
+
+
+=====================================================================
+ARTIGO PEDINDO PAGAMENTO? USE O ACESSO CAFE DA SUA UNIVERSIDADE
+=====================================================================
+Universidades federais dão aos alunos acesso grátis ao conteúdo pago do
+Portal de Periódicos CAPES, mesmo fora do campus:
+1. Entre em https://www.periodicos.capes.gov.br
+2. Clique em "ACESSO CAFE" (no topo da página).
+3. Escolha a sua universidade e entre com o login e a senha institucionais
+   (em muitas universidades é o mesmo do e-mail institucional, às vezes sem
+   a parte "@universidade").
+4. Com o portal aberto e você já conectado, volte ao relatório e clique em
+   "Procurar no CAPES" no trabalho que quer: o portal abre já procurando
+   pelo título. Se a busca vier vazia, clique na caixa de busca e cole o
+   título com Ctrl+V (ele também foi copiado).
+Algumas revistas também mostram um botão como "Access through your
+institution" (acesso pela instituição): ali você procura a sua universidade
+e entra com o mesmo login.
+Se o login não funcionar, a biblioteca da sua universidade explica qual
+usuário usar. Digite sua senha SOMENTE na página oficial da universidade.
+
+Por que o programa não pesquisa sozinho no Google Acadêmico e no CAPES?
+Os dois não permitem que programas façam buscas automáticas. Por isso o
+relatório tem botões: um clique e você vê os resultados lá, já com as
+palavras-chave certas.
+
+
+=====================================================================
+PROBLEMAS COMUNS
+=====================================================================
+"O Windows protegeu o computador"
+   -> Clique em "Mais informações" e depois em "Executar assim mesmo".
+
+"Não encontrei o Python neste computador"
+   -> Instale o Python (veja PRIMEIRA INSTALAÇÃO, item 1).
+
+A janelinha preta aparece e some, mas a página não abre
+   -> Espere uns 10 segundos: o navegador pode demorar. Se nada aparecer,
+      abra o arquivo  pesquisador_log.txt  (na pasta do programa) com o Bloco
+      de Notas e tire um print do final dele. Para ver o erro na hora, abra a
+      pasta do programa, clique na barra de endereço (onde aparece o
+      caminho), apague, digite  cmd  e aperte Enter. Na janela que abrir,
+      digite  py pesquisador.py  e aperte Enter (assim o programa abre COM a
+      janela preta e mostra qualquer erro). Tire um print da mensagem.
+
+Apareceu uma caixinha do Windows com uma mensagem de erro
+   -> Leia a mensagem, tire um print dela e dê dois cliques no
+      Abrir_Pesquisador para tentar de novo. Mais detalhes ficam no arquivo
+      pesquisador_log.txt, na pasta do programa.
+
+A página não abriu no navegador
+   -> Se o programa não conseguir abrir o navegador sozinho, aparece uma
+      caixinha com o endereço. Digite esse endereço na barra do navegador
+      (algo como  127.0.0.1:8765 ). Ele também fica escrito no arquivo
+      pesquisador_log.txt.
+
+"Não consegui falar com o programa" (na página), ou o navegador diz que não
+foi possível acessar  127.0.0.1
+   -> O programa foi encerrado: foi o botão "Encerrar programa" ou o
+      desligamento automático depois de uns 20 minutos sem uso. Dê dois
+      cliques no Abrir_Pesquisador e use a página nova que abrir. Seus
+      relatórios continuam na pasta "resultados".
+
+Dei dois cliques duas vezes e só apareceu uma página
+   -> É o certo: só um programa roda por vez. O segundo clique só abre a
+      página do programa que já estava aberto.
+
+Quero ver a janela preta (para descobrir um problema)
+   -> Na pasta do programa, digite  cmd  na barra de endereço, aperte Enter
+      e rode  py pesquisador.py  (veja acima).
+
+"Chave de API inválida"
+   -> Copie a chave de novo, inteira. Se perdeu a chave, crie outra no
+      Claude Console (API Keys) e apague a antiga.
+
+"Sua conta da API está sem créditos"
+   -> Compre créditos no Claude Console (Billing). A assinatura do chat
+      (Pro) não dá créditos de API.
+
+"A IA pediu uma pausa"
+   -> Normal em contas novas. O programa espera sozinho e continua.
+
+"A OpenAlex atingiu o limite de uso"
+   -> Sem cadastro existe um limite diário gratuito (com "Dar prioridade a
+      trabalhos brasileiros" e com o "Buscar mais", cada pesquisa faz mais
+      buscas). Espere até o dia
+      seguinte ou crie uma chave gratuita:
+        1. acesse https://openalex.org/settings/api e peça a chave;
+        2. clique no link de ativação que chega no seu e-mail;
+        3. aperte a tecla Windows, digite "variáveis de ambiente" e abra
+           "Editar as variáveis de ambiente para sua conta";
+        4. em "Variáveis de usuário", clique em "Novo...", escreva o nome
+           OPENALEX_API_KEY, cole a chave no valor e clique em OK;
+        5. encerre o programa e abra de novo.
+
+"A BDTD não respondeu"
+   -> O site das teses estava fora do ar. O resto da pesquisa continua
+      normalmente; tente de novo outro dia.
+
+"A fonte extra ... não respondeu"
+   -> Pode ser que o site estivesse fora do ar ou que ele não aceite o jeito
+      de buscar do programa (elas estão em teste). O resto da pesquisa
+      continua. O quadro "Fontes extras (em teste)" mostra quais funcionaram.
+
+O botão "Buscar mais" não aparece numa pesquisa antiga
+   -> Só as pesquisas feitas a partir da versão 5 têm esse botão. Faça uma
+      pesquisa nova com o mesmo tema.
+
+"Desta vez as bases não trouxeram nenhum trabalho que ainda não tivesse
+aparecido" (no Buscar mais)
+   -> O tema já foi bem explorado. Mude ou amplie os assuntos, diminua o ano
+      mínimo ou ligue as fontes extras e faça uma pesquisa nova.
+
+Quase nenhum trabalho foi lido por completo
+   -> É comum. Muitos links de "acesso aberto" não têm o texto à mostra, e
+      trabalhos pagos nunca são lidos. Os que não foram lidos continuam
+      avaliados pelo resumo, com o motivo escrito em cada um. Use o botão
+      "Procurar no CAPES" para os que valem a pena.
+
+"Neste computador falta a biblioteca que lê PDFs" (aviso no campo 8)
+   -> Encerre o programa (botão "Encerrar programa") e abra de novo pelo
+      Abrir_Pesquisador com a internet ligada: ele tenta instalar sozinho.
+      Se não der, digite no Prompt de Comando:  py -m pip install pypdf
+      (a leitura de páginas da internet funciona mesmo sem ela).
+
+"O modelo de IA configurado não foi encontrado"
+   -> Os nomes dos modelos mudam com o tempo. Encerre o programa e abra o
+      pesquisador.py com o Bloco de Notas (botão direito > Abrir com > Bloco
+      de Notas). No começo há a parte CONFIGURAÇÕES: troque os nomes em
+      MODELO_CONSULTAS, MODELO_AVALIACAO, MODELO_LEITURA e MODELO_AJUDA pelos
+      atuais, listados em
+      https://platform.claude.com/docs/en/about-claude/models
+      e salve (mantenha as aspas).
+
+Nenhum trabalho atingiu a nota mínima
+   -> Escreva assuntos mais específicos, diminua o ano mínimo, desmarque
+      "Apenas trabalhos em português" ou faça um ajuste.
+
+
+=====================================================================
+SOBRE A CHAVE DA IA (SEGURANÇA)
+=====================================================================
+- Nunca envie sua chave para ninguém nem cole em sites ou conversas. Quem
+  tem a chave gasta os seus créditos. Se vazar, apague no Console e crie
+  outra.
+- O programa nunca grava a chave em arquivo. Se você marcar "Lembrar a
+  chave neste computador", ela fica nas configurações da sua conta do
+  Windows (variável ANTHROPIC_API_KEY). Para apagar: na tela inicial clique
+  em "Trocar" (ao lado de "Chave da IA conferida") e depois em
+  "Apagar a chave guardada neste computador".
+- A tela do programa só funciona neste computador (endereço 127.0.0.1);
+  ninguém na internet ou na sua rede consegue abrir.
+- O arquivo pesquisador_log.txt (criado quando o programa roda sem janela)
+  guarda só mensagens do programa; qualquer chave da IA que apareça ali é
+  trocada por ***. Mesmo assim, não envie esse arquivo a desconhecidos e,
+  se um dia a chave aparecer em algum print, apague-a no Console e crie outra.
+- O programa nunca pede nem guarda a senha da sua universidade. Digite-a
+  somente na página oficial do CAPES ou da universidade.
+- Dica: no Claude Console deixe a recarga automática (auto-reload) desligada
+  e, se quiser, defina um limite de gasto mensal.
+
+
+=====================================================================
+LIMITAÇÕES (leia antes de confiar)
+=====================================================================
+- A OpenAlex cobre menos livros e trabalhos regionais do que artigos
+  internacionais. A BDTD, a prioridade a trabalhos brasileiros e as fontes
+  extras ajudam, mas use também os botões do Google Acadêmico e do CAPES, e
+  a biblioteca da sua universidade.
+- "Feito no Brasil" é decidido pelas instituições dos autores (OpenAlex),
+  pela base (BDTD, Oasisbr, Embrapa) ou pela afiliação escrita no trabalho
+  (outras fontes extras). Pode errar em alguns casos.
+- "Apenas trabalhos em português": algumas fontes não informam o idioma;
+  nesses casos o programa adivinha pelo título e pelo resumo.
+- Sem a leitura completa, a avaliação é feita SÓ pelo título e pelo resumo.
+  Trabalhos sem resumo recebem no máximo nota 6 e não ganham resumo em
+  português.
+- Com a leitura completa, só os melhores trabalhos de acesso aberto são
+  lidos, e nem sempre por inteiro (veja a seção LEITURA COMPLETA).
+- Notas, análises, traduções e resumos são da IA e podem errar. Confira no
+  original.
+- A referência pronta do perfil de grupo não é ABNT completa.
+- As palavras-chave do tema são sugestões da IA: podem deixar de fora termos
+  importantes da sua área. Teste, troque e acrescente.
+- O número de citações vem da OpenAlex e muda com o tempo. Não é medida de
+  qualidade, e trabalhos recentes quase não têm citações ainda.
+- Trocar a ordem dos trabalhos só vale para relatórios feitos a partir da
+  versão 4.
+
+
+=====================================================================
+PRIMEIRA INSTALAÇÃO (só num computador que nunca usou o programa)
+=====================================================================
+1. Python: acesse https://www.python.org/downloads/windows/ e baixe o
+   "Windows installer (64-bit)" da versão mais nova. Abra o arquivo e, na
+   primeira tela, MARQUE a caixinha "Add python.exe to PATH" antes de
+   clicar em "Install Now".
+2. Créditos e chave: em https://platform.claude.com crie a conta, compre
+   créditos pré-pagos (Billing) e crie uma chave em "API Keys". A chave
+   começa com sk-ant- e só aparece uma vez: guarde num lugar seguro.
+   A API é cobrada à parte da assinatura do chat; uma pesquisa costuma
+   custar poucos centavos de dólar.
+3. Extraia o .zip (botão direito > "Extrair tudo...") numa pasta fácil,
+   como Documentos. Não abra o programa de dentro do .zip.
+4. Siga o PASSO 2. O Abrir_Pesquisador instala o resto sozinho.
+
+
+=====================================================================
+AVANÇADO (opcional)
+=====================================================================
+- Modo antigo, só no terminal:  py pesquisador.py --terminal
+- Abrir COM a janela preta (útil para ver erros):  py pesquisador.py
+- Mac ou Linux: o Abrir_Pesquisador é só para Windows. Em tese o programa
+  funciona com  python3 pesquisador.py  no Terminal (depois de instalar com
+  python3 -m pip install anthropic requests pypdf), mas isso NÃO foi testado
+  no Mac, e a opção de lembrar a chave existe só no Windows.
+- No começo do pesquisador.py, na parte CONFIGURAÇÕES, dá para mudar com o
+  Bloco de Notas: modelos de IA, nota mínima, número de buscas por perfil,
+  quantos trabalhos pedir à OpenAlex, à BDTD e às fontes extras, quantos ler
+  por perfil e o limite de trabalhos avaliados. Se algo der errado depois de
+  mexer, extraia o .zip de novo.

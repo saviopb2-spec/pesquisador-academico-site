@@ -1,0 +1,18 @@
+
+----- 18/12/2026 21:40:11 · Pesquisador Acadêmico 5.2 (sem janela) -----
+================================================================
+  PESQUISADOR ACADÊMICO  ·  versão 5.2
+================================================================
+Conferindo a chave da IA guardada neste computador...
+Chave OK.
+
+O programa abriu no seu navegador.
+Se a página não apareceu, copie este endereço na barra do navegador:
+   http://127.0.0.1:8765/
+
+O programa está rodando sem janela preta. Para encerrar, use o botão 'Encerrar programa' da página.
+O programa também se desliga sozinho depois de 20 minutos com a página fechada e nenhuma pesquisa rodando.
+
+Ninguém usa o programa há 20 minutos: desligando sozinho.
+
+Programa encerrado. Até a próxima!
