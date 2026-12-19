@@ -40,12 +40,15 @@ jobs:
 
       - name: Build APK with Buildozer
         working-directory: android
-        env:
+        run: |
           # O Gradle do Android precisa do Java 17; o Java padrão desta
-          # imagem é o 11, então apontamos explicitamente pro 17 que já
-          # vem instalado nesta máquina.
-          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
-        run: buildozer -v android debug
+          # imagem do GitHub Actions é o 11, então apontamos explicitamente
+          # pro Java 17 que já vem instalado na máquina (JAVA_HOME_17_X64
+          # é uma variável de ambiente que o próprio runner já define).
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          echo "Usando JAVA_HOME=$JAVA_HOME"
+          "$JAVA_HOME/bin/java" -version
+          buildozer -v android debug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
