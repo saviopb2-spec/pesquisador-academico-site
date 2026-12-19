@@ -3,10 +3,10 @@ title = Pesquisador Acadêmico
 package.name = pesquisadoracademico
 package.domain = com.saviopb2
 source.dir = ..
-source.include_exts = py
+source.include_exts = py,pem
 source.exclude_dirs = android,.git,.github,resultados,resultados_sessoes
 version = 5.2
-requirements = python3,requests==2.25.1,chardet,certifi,idna,urllib3==1.26.18,pypdf
+requirements = python3,pypdf
 p4a.bootstrap = webview
 p4a.port = 8765
 orientation = portrait
