@@ -14,7 +14,8 @@ Este arquivo substitui o "requests" de verdade só com o que o
 Pesquisador Acadêmico realmente usa:
     requests.get(url, params=..., headers=..., timeout=...)
     requests.request(metodo, url, headers=..., json=..., timeout=...)
-    resposta.status_code / resposta.text / resposta.json()
+    requests.get(url, ..., stream=True, allow_redirects=False)   (leitura de PDFs)
+    resposta.status_code / resposta.text / resposta.json() / resposta.iter_content(...)
     requests.exceptions.RequestException / .Timeout / .ConnectionError
 
 NÃO é modificação do pesquisador.py - é só um "substituto" que fica no
@@ -93,19 +94,100 @@ exceptions = _ModuloExcecoes()
 
 
 # =============================================================================
+# Abridor que NÃO segue redirecionamentos sozinho
+# =============================================================================
+# O pesquisador.py confere, a cada redirecionamento, se o novo endereço ainda é
+# um site público seguro (função endereco_permitido), então ele mesmo precisa
+# ver cada "pulo" de redirecionamento (301/302/...) em vez de o
+# urllib resolver tudo escondido.
+
+
+class _SemRedirecionamento(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # None = "não siga o redirecionamento sozinho"
+
+
+def _abrir(pedido, timeout, seguir_redirecionamentos):
+    if seguir_redirecionamentos:
+        return urllib.request.urlopen(pedido, timeout=timeout, context=_CONTEXTO_SSL)
+    opener = urllib.request.build_opener(_SemRedirecionamento(), urllib.request.HTTPSHandler(context=_CONTEXTO_SSL))
+    return opener.open(pedido, timeout=timeout)
+
+
+def _erro_de_rede(erro):
+    """Transforma um erro de baixo nível (socket/urllib) num erro nosso, do jeito que o
+    pesquisador.py espera (requests.exceptions.Timeout / .ConnectionError)."""
+    if isinstance(erro, (_socket.timeout, TimeoutError)):
+        return Timeout(str(erro) or "tempo esgotado")
+    if isinstance(erro, urllib.error.URLError):
+        motivo = getattr(erro, "reason", None)
+        if isinstance(motivo, (_socket.timeout, TimeoutError)):
+            return Timeout(str(erro))
+        return ConnectionError(str(erro))
+    if isinstance(erro, OSError):
+        return ConnectionError(str(erro))
+    return RequestException(str(erro))
+
+
+# =============================================================================
 # Resposta
 # =============================================================================
 
 
 class Response:
-    """Parecido o bastante com requests.Response para o que o programa usa."""
+    """Parecido o bastante com requests.Response para o que o programa usa.
 
-    def __init__(self, status_code, content, headers=None, url=None):
+    Quando "bruta" é passado (modo stream=True), o conteúdo NÃO é lido de uma vez:
+    fica guardado o objeto aberto da conexão, e os bytes só são lidos aos poucos,
+    conforme .iter_content()/.content forem usados - do jeito que o programa espera
+    pra poder cancelar downloads grandes demais ou lentos demais no meio do caminho.
+    """
+
+    def __init__(self, status_code, content=None, headers=None, url=None, bruta=None):
         self.status_code = status_code
-        self.content = content or b""
+        self._content = content
+        self._bruta = bruta
         self.headers = headers or {}
         self.url = url
         self.ok = status_code < 400
+
+    @property
+    def content(self):
+        if self._content is None:
+            self._content = self._ler_tudo()
+        return self._content or b""
+
+    def _ler_tudo(self):
+        if self._bruta is None:
+            return b""
+        try:
+            return self._bruta.read()
+        except (_socket.timeout, TimeoutError, OSError, urllib.error.URLError) as erro:
+            raise _erro_de_rede(erro) from erro
+
+    def iter_content(self, chunk_size=1):
+        """Devolve os bytes aos poucos (nunca devolve um pedaço vazio - só para quando acabar),
+        igual ao requests.Response.iter_content de verdade."""
+        if self._bruta is not None:
+            try:
+                while True:
+                    pedaco = self._bruta.read(chunk_size or 65536)
+                    if not pedaco:
+                        break
+                    yield pedaco
+            except (_socket.timeout, TimeoutError, OSError, urllib.error.URLError) as erro:
+                raise _erro_de_rede(erro) from erro
+            return
+        conteudo = self.content
+        for inicio in range(0, len(conteudo), chunk_size or 65536):
+            yield conteudo[inicio: inicio + (chunk_size or 65536)]
+
+    def close(self):
+        if self._bruta is not None:
+            try:
+                self._bruta.close()
+            except Exception:
+                pass
 
     @property
     def text(self):
@@ -164,7 +246,8 @@ def _montar_url_com_parametros(url, params):
     return url + separador + consulta
 
 
-def request(method, url, params=None, headers=None, json=None, data=None, timeout=None, **_ignorados):
+def request(method, url, params=None, headers=None, json=None, data=None, timeout=None,
+            stream=False, allow_redirects=True, **_ignorados):
     """Equivalente simplificado de requests.request(...)."""
     url_completa = _montar_url_com_parametros(url, params)
 
@@ -184,30 +267,38 @@ def request(method, url, params=None, headers=None, json=None, data=None, timeou
     pedido = urllib.request.Request(url_completa, data=corpo, headers=cabecalhos, method=method.upper())
 
     try:
-        with urllib.request.urlopen(pedido, timeout=timeout, context=_CONTEXTO_SSL) as bruta:
+        bruta = _abrir(pedido, timeout, allow_redirects)
+        status = getattr(bruta, "status", None) or bruta.getcode()
+        cabecalhos_resp = dict(bruta.headers)
+        if stream:
+            # Não lê o corpo agora - quem pediu stream=True vai ler aos poucos
+            # (ou fechar sem ler, se só queria conferir o cabeçalho/redirecionamento).
+            return Response(status, content=None, headers=cabecalhos_resp, url=url_completa, bruta=bruta)
+        try:
             conteudo = bruta.read()
-            status = getattr(bruta, "status", None) or bruta.getcode()
-            return Response(status, conteudo, dict(bruta.headers), url_completa)
+        finally:
+            bruta.close()
+        return Response(status, conteudo, cabecalhos_resp, url_completa)
     except urllib.error.HTTPError as erro:
+        if stream:
+            # Devolve a resposta de erro também em modo "stream" (o chamador pode
+            # ler aos poucos ou simplesmente olhar o status_code e fechar).
+            return Response(erro.code, content=None, headers=dict(erro.headers or {}), url=url_completa, bruta=erro)
         try:
             conteudo = erro.read()
-        except Exception:
-            conteudo = b""
+        finally:
+            try:
+                erro.close()
+            except Exception:
+                pass
         cabecalhos_resp = {}
         try:
             cabecalhos_resp = dict(erro.headers or {})
         except Exception:
             pass
         return Response(erro.code, conteudo, cabecalhos_resp, url_completa)
-    except (_socket.timeout, TimeoutError) as erro:
-        raise Timeout(str(erro) or "tempo esgotado") from erro
-    except urllib.error.URLError as erro:
-        motivo = getattr(erro, "reason", None)
-        if isinstance(motivo, (_socket.timeout, TimeoutError)):
-            raise Timeout(str(erro)) from erro
-        raise ConnectionError(str(erro)) from erro
-    except OSError as erro:
-        raise ConnectionError(str(erro)) from erro
+    except (_socket.timeout, TimeoutError, urllib.error.URLError, OSError) as erro:
+        raise _erro_de_rede(erro) from erro
 
 
 def get(url, **kwargs):
