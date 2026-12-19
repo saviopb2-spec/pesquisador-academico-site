@@ -140,8 +140,16 @@ class Response:
 def _montar_url_com_parametros(url, params):
     if not params:
         return url
+    # "params" pode vir como dicionário ({"chave": "valor"}) OU como lista/tupla
+    # de pares (("chave", "valor"), ...) - a biblioteca "requests" de verdade
+    # aceita os dois jeitos (o segundo é usado quando é preciso repetir a
+    # mesma chave várias vezes, tipo "filter[0]=a&filter[1]=b").
+    if isinstance(params, dict):
+        pares = params.items()
+    else:
+        pares = params
     partes = []
-    for chave, valor in params.items():
+    for chave, valor in pares:
         if valor is None:
             continue
         if isinstance(valor, (list, tuple, set)):
