@@ -6,7 +6,7 @@ source.dir = ..
 source.include_exts = py
 source.exclude_dirs = android,.git,.github,resultados,resultados_sessoes
 version = 5.2
-requirements = python3,requests,pypdf,certifi,idna,urllib3
+requirements = python3,requests==2.25.1,chardet,certifi,idna,urllib3==1.26.18,pypdf
 p4a.bootstrap = webview
 p4a.port = 8765
 orientation = portrait
