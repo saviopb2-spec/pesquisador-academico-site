@@ -52,13 +52,19 @@ android.permissions = INTERNET
 # (int) Target Android API, minimum API, ABIs
 android.api = 34
 android.minapi = 24
-android.archs = arm64-v8a, armeabi-v7a
+# só arm64-v8a por enquanto (celulares modernos); dá pra acrescentar
+# armeabi-v7a depois, mas isso quase dobra o tempo de build
+android.archs = arm64-v8a
 
 # (bool) Copy library instead of symlink (needed for some platforms)
 android.copy_libs = 1
 
 # (bool) backup user's data (padrão do buildozer)
 android.allow_backup = True
+
+# (bool) Aceita sozinho a licença do Android SDK (senão o build trava esperando
+# uma resposta que nunca chega, porque ninguém está olhando o terminal)
+android.accept_sdk_license = True
 
 [buildozer]
 
