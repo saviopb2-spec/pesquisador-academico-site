@@ -43,6 +43,23 @@ jobs:
           pip install --upgrade pip
           pip install buildozer==1.5.0 "cython==0.29.33" virtualenv
 
+      # O número da versão do app sai do próprio pesquisador.py. O Android só aceita atualizar por cima se o
+      # número interno não diminuir; feito assim, 5.7.1, 5.8 e 5.10 ficam sempre na ordem certa.
+      - name: Usar no app a mesma versão do pesquisador.py
+        run: |
+          python - <<'FIM'
+          import re
+          texto = open("pesquisador.py", encoding="utf-8").read()
+          versao = re.search(r'^VERSAO = "(\d{1,2}(?:\.\d{1,2}){0,2})"', texto, re.M).group(1)
+          a, b, c = [int(n) for n in (versao.split(".") + ["0", "0"])[:3]]
+          interno = f"1024{a:02d}{b:02d}{c:02d}"
+          ficha = open("android/buildozer.spec", encoding="utf-8").read()
+          ficha, trocas = re.subn(r"(?m)^version = .*$", f"version = {versao}\nandroid.numeric_version = {interno}", ficha)
+          assert trocas == 1, "não achei a linha da versão em android/buildozer.spec"
+          open("android/buildozer.spec", "w", encoding="utf-8").write(ficha)
+          print("Versão do app:", versao, "| número interno:", interno)
+          FIM
+
       - name: Build APK with Buildozer
         working-directory: android
         run: |
