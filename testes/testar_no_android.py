@@ -263,7 +263,43 @@ if ok("liga com a internet de mentira", quem):
             sh(f"am start -n {TELA}"); time.sleep(2)
             ok("o relatório continua aberto ao voltar", achar("Abrir o trabalho"))
 
-print("\n== 6. Erros registrados pelo Android")
+print("\n== 6. Sair do app no meio da pesquisa")
+if quem:
+    sh(f"am force-stop {PACOTE}"); abrir(); tela_do_programa(); token = pegar_token()
+    pedir("/api/chave", {"chave": "sk-ant-teste-valida"}, token)
+    internet_falsa.LENTIDAO_IA["s"] = 6.0
+    r = pedir("/api/iniciar", {"perfil": "grupo", "descricao": "Serpentes nas cidades durante a estação chuvosa.", "assuntos": "serpentes em áreas urbanas", "exclusoes": "",
+                               "ano": "2010", "sem_limite": False, "prioridade_brasil": False, "apenas_portugues": False, "fontes_extras": False, "leitura": True}, token)
+    ok("começa outra pesquisa", r.get("ok"), "" if r.get("ok") else r)
+    time.sleep(5); sh("input keyevent 3"); sh("am start -a android.settings.SETTINGS"); comeco = time.time(); parou = None; fim_no_fundo = False
+    while time.time() - comeco < 150:
+        antes = len(internet_falsa.REGISTRO) + internet_falsa.CONTAGEM.get("ia", 0)
+        time.sleep(10)
+        andou = len(internet_falsa.REGISTRO) + internet_falsa.CONTAGEM.get("ia", 0) - antes
+        try:
+            trabalho = pedir("/api/andamento", token=token, t=6).get("trabalho") or {}
+            estado = "terminou" if not trabalho.get("rodando") else "rodando"
+        except Exception as erro:
+            estado = "sem resposta (" + type(erro).__name__ + ")"
+            parou = parou or int(time.time() - comeco)
+        print(f"   {int(time.time() - comeco):3d}s fora do app: {estado}, pedidos à internet nos últimos 10s: {andou}, processo: {pid() or 'nenhum'}", flush=True)
+        if estado == "terminou":
+            fim_no_fundo = True
+            break
+    ok("a pesquisa continua com o app em segundo plano", fim_no_fundo or not parou, "" if fim_no_fundo or not parou else f"parou de responder aos {parou}s")
+    internet_falsa.LENTIDAO_IA["s"] = 0.0
+    sh(f"am start -n {TELA}"); comeco = time.time(); trabalho = {}
+    while time.time() - comeco < 240:
+        try:
+            trabalho = pedir("/api/andamento", token=token, t=6).get("trabalho") or {}
+            if not trabalho.get("rodando"):
+                break
+        except Exception:
+            pass
+        time.sleep(3)
+    ok("ao voltar, a pesquisa termina", trabalho.get("mensagem") == "Pronto!" and not trabalho.get("erro"), trabalho.get("erro") or f"{time.time() - comeco:.0f}s depois de voltar")
+
+print("\n== 7. Erros registrados pelo Android")
 registro = adb("logcat", "-d", t=60)
 graves = [l for l in registro.splitlines() if re.search(r"FATAL EXCEPTION|Fatal signal|Traceback \(most recent|Error:", l) and re.search(r"python|Python|DEBUG|AndroidRuntime|libc", l)]
 print("\n".join(graves[-25:]) or "nenhum")
