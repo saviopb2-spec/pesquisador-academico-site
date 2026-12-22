@@ -151,7 +151,7 @@ OPENALEX_URL = "https://api.openalex.org/works"
 TIPOS_OPENALEX = ["article", "book", "book-chapter", "dissertation"]
 CAMPOS_OPENALEX = (
     "id,doi,title,authorships,publication_year,abstract_inverted_index,"
-    "primary_location,best_oa_location,open_access,ids,type,cited_by_count,is_retracted"
+    "primary_location,best_oa_location,open_access,ids,type,cited_by_count,is_retracted,language"
 )
 # A OpenAlex funciona sem cadastro (limite gratuito de US$ 0,10 por dia, o que
 # cobre algumas pesquisas por dia). Se aparecer o aviso de limite diário, crie
@@ -242,7 +242,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote, quote_plus, unquote, urljoin, urlparse
 
-VERSAO = "5.2"
+VERSAO = "5.7"
 PASTA_DO_PROGRAMA = Path(__file__).resolve().parent
 
 
@@ -373,6 +373,195 @@ def mostrar_aviso_na_tela(texto, titulo="Pesquisador Acadêmico"):
         return False
 
 
+
+# =============================================================================
+# Abertura rápida e tela de carregamento
+# -----------------------------------------------------------------------------
+# Fica ANTES das bibliotecas pesadas (a da IA demora para carregar): a conferência
+# do Abrir_Pesquisador e a janelinha "Abrindo..." respondem em menos de 1 segundo.
+# O programa conta à janelinha em que passo está por um arquivo pequeno na pasta.
+# =============================================================================
+ARQUIVO_ABRINDO = ".abrindo.txt"
+CODIGO_FALTA_BIBLIOTECA = 3  # o Abrir_Pesquisador instala anthropic e requests
+CODIGO_FALTA_PDF = 4         # o Abrir_Pesquisador instala o leitor de PDF (opcional)
+PRAZO_CARREGANDO = 120       # segundos: depois disso a janelinha avisa que está demorando
+
+DICAS_CARREGANDO = [
+    "Dica: o botão \"?\" ao lado de cada campo explica aquele campo.",
+    "Dica: assuntos específicos trazem resultados melhores.",
+    "Dica: se o passo a passo for para o lugar errado, pause e ajuste.",
+    "Dica: nota 10 não quer dizer que o artigo é bom. Quer dizer que combina com o que você pediu.",
+    "Dica: ler o artigo ajuda a entender o artigo.",
+    "Dica: o TCC não se escreve sozinho. Ainda.",
+    "Dica: o lobo-guará não é um lobo. Nem um guará.",
+    "Dica: salve o seu trabalho. Sério. Salve agora.",
+    "Dica: se a cobra apareceu na busca, confira se não era a ave.",
+    "Dica: \"Buscar mais\" traz trabalhos novos e pula os que você já viu.",
+    "Dica: confira sempre a referência no artigo original antes de entregar.",
+    "Dica: beba água. O orientador não vai lembrar você disso.",
+    "Dica: a etiqueta amarela \"Brasileiro\" mostra o que foi feito no Brasil.",
+    "Dica: o campo 4 serve para tirar o que tem nome parecido e atrapalha.",
+    "Dica: um artigo lido vale mais que dez salvos na pasta \"ler depois\".",
+]
+
+
+def avisar_abertura(tipo, texto=""):
+    """Conta à janelinha "Abrindo..." o passo atual (tipo: passo, pronto ou erro). Nunca atrapalha o programa."""
+    try:
+        (PASTA_DO_PROGRAMA / ARQUIVO_ABRINDO).write_text(
+            f"{time.time():.3f}|{tipo}|{ocultar_segredos(texto)[:600]}", encoding="utf-8")
+    except Exception:
+        pass
+
+
+def ler_aviso_abertura(desde):
+    """Último aviso escrito depois de 'desde' (avisos velhos de aberturas anteriores são ignorados)."""
+    try:
+        bruto = (PASTA_DO_PROGRAMA / ARQUIVO_ABRINDO).read_text(encoding="utf-8")
+        quando, tipo, texto = bruto.split("|", 2)
+        if float(quando) < desde:
+            return None
+        return tipo, texto
+    except Exception:
+        return None
+
+
+def verificacao_rapida():
+    """Chamada pelo Abrir_Pesquisador: confere a pasta e as bibliotecas SEM carregá-las (é bem mais rápido).
+    0 = tudo certo; 3 = falta a biblioteca da IA ou a requests; 4 = falta só o leitor de PDF (opcional)."""
+    import importlib.util
+
+    configurar_terminal()
+    avisar_abertura("passo", "Conferindo os complementos do programa...")
+    try:
+        PASTA_DO_PROGRAMA.mkdir(parents=True, exist_ok=True)
+        teste = PASTA_DO_PROGRAMA / ".teste_gravacao"
+        teste.write_text("ok", encoding="utf-8")
+        teste.unlink()
+    except OSError as erro:
+        print("\n[!] Não consigo gravar arquivos na pasta do programa:")
+        print(f"    {PASTA_DO_PROGRAMA}")
+        print(f"    ({erro})")
+        print("    Mova a pasta inteira para a Área de Trabalho ou para Documentos e tente de novo.")
+        avisar_abertura("erro", "Não consigo gravar arquivos na pasta do programa. Mova a pasta inteira para a "
+                                "Área de Trabalho ou para Documentos e tente de novo.")
+        return 1
+
+    def falta(nome):
+        try:
+            return importlib.util.find_spec(nome) is None
+        except Exception:
+            return True
+
+    if falta("anthropic") or falta("requests"):
+        avisar_abertura("passo", "Instalando os complementos (só na primeira vez). Pode levar um ou dois minutos...")
+        return CODIGO_FALTA_BIBLIOTECA
+    if falta("pypdf"):
+        avisar_abertura("passo", "Instalando o leitor de PDF (só uma vez)...")
+        return CODIGO_FALTA_PDF
+    return 0
+
+
+def tela_de_carregamento(prazo=PRAZO_CARREGANDO, inicio=None):
+    """Janelinha "Abrindo o Pesquisador Acadêmico..." com o passo atual, uma barrinha e dicas.
+    Some sozinha quando a página abre; se der erro, fica aberta mostrando o que aconteceu."""
+    inicio = time.time() - 2 if inicio is None else inicio
+    try:
+        import tkinter as tk
+        from tkinter import ttk
+    except Exception:
+        return 0  # sem a parte gráfica do Python: o programa abre do mesmo jeito, só sem a janelinha
+    try:
+        raiz = tk.Tk()
+    except Exception:
+        return 0
+    raiz.title("Pesquisador Acadêmico")
+    raiz.resizable(False, False)
+    try:
+        raiz.attributes("-topmost", True)
+    except Exception:
+        pass
+    largura, altura = 480, 250
+    x = max(0, (raiz.winfo_screenwidth() - largura) // 2)
+    y = max(0, (raiz.winfo_screenheight() - altura) // 3)
+    raiz.geometry(f"{largura}x{altura}+{x}+{y}")
+    caixa = tk.Frame(raiz, padx=22, pady=18)
+    caixa.pack(fill="both", expand=True)
+    tk.Label(caixa, text="Abrindo o Pesquisador Acadêmico...", font=("Segoe UI", 13, "bold")).pack(anchor="w")
+    passo = tk.Label(caixa, text="Começando...", font=("Segoe UI", 10), anchor="w", justify="left",
+                     wraplength=430)
+    passo.pack(anchor="w", pady=(8, 6), fill="x")
+    barra = ttk.Progressbar(caixa, mode="indeterminate", length=430)
+    barra.pack(anchor="w")
+    barra.start(12)
+    dica = tk.Label(caixa, text="", font=("Segoe UI", 10, "italic"), fg="#555555", anchor="w", justify="left",
+                    wraplength=430)
+    dica.pack(anchor="w", pady=(14, 0), fill="x")
+    botao = tk.Button(caixa, text="Fechar", command=raiz.destroy)
+    dicas = list(DICAS_CARREGANDO)
+    random.shuffle(dicas)
+    estado = {"dica": 0, "fim": False}
+
+    def trocar_dica():
+        if estado["fim"]:
+            return
+        dica.config(text=dicas[estado["dica"] % len(dicas)])
+        estado["dica"] += 1
+        raiz.after(4000, trocar_dica)
+
+    def terminar(texto, erro=True):
+        estado["fim"] = True
+        barra.stop()
+        barra.pack_forget()
+        passo.config(text=texto, fg="#b00020" if erro else "#000000")
+        dica.config(text="Se pedir ajuda, mande um print desta janela." if erro else "")
+        botao.pack(anchor="e", pady=(12, 0))
+
+    def conferir():
+        if estado["fim"]:
+            return
+        aviso = ler_aviso_abertura(inicio)
+        if aviso:
+            tipo, texto = aviso
+            if tipo == "pronto":
+                raiz.destroy()
+                return
+            if tipo == "erro":
+                terminar(texto or "O programa não conseguiu abrir.")
+                return
+            passo.config(text=texto)
+        if time.time() - inicio > prazo:
+            terminar("Está demorando mais que o normal. Se a página não abrir, feche esta janela e dê dois cliques "
+                     "no Abrir_Pesquisador de novo. Se continuar, veja o arquivo pesquisador_log.txt na pasta do "
+                     "programa.")
+            return
+        raiz.after(200, conferir)
+
+    trocar_dica()
+    conferir()
+    try:
+        raiz.mainloop()
+    except Exception:
+        pass
+    try:
+        (PASTA_DO_PROGRAMA / ARQUIVO_ABRINDO).unlink()
+    except Exception:
+        pass
+    return 0
+
+
+if __name__ == "__main__" and len(sys.argv) > 1:
+    if sys.argv[1] == "--verificar":
+        sys.exit(verificacao_rapida())
+    if sys.argv[1] == "--carregando":
+        sys.exit(tela_de_carregamento())
+    if sys.argv[1] == "--erro-instalar":
+        avisar_abertura("erro", "Não consegui instalar os complementos do programa. Verifique a internet e tente "
+                                "de novo. A janela preta mostra os detalhes.")
+        sys.exit(0)
+    if "--atalho" in sys.argv[1:]:
+        avisar_abertura("passo", "Carregando a inteligência artificial...")
+
 # Bibliotecas externas: se faltarem, explica como instalar em vez de dar erro técnico.
 try:
     import requests
@@ -423,6 +612,10 @@ class ErroLimiteIA(ErroAmigavel):
 
 class ErroInterrompido(ErroAmigavel):
     """A pessoa clicou em "Interromper pesquisa"."""
+
+
+class ErroDescartado(ErroInterrompido):
+    """A pessoa pausou e escolheu "Voltar ao início": o que já foi feito vira um relatório de descarte."""
 
 
 class ErroFormatoIA(Exception):
@@ -502,7 +695,51 @@ def traduzir_erro_anthropic(erro):
 
 
 class Andamento:
-    """Mostra o progresso no terminal. A tela do navegador usa AndamentoWeb."""
+    """Mostra o progresso no terminal. A tela do navegador usa AndamentoWeb.
+
+    Também guarda o "passo a passo" (frases curtas do que o programa fez), os ajustes pedidos numa pausa e o que
+    já foi feito (para o relatório de descarte)."""
+
+    LIMITE_PASSOS = 1500
+
+    def passos(self):
+        if not hasattr(self, "_passos"):
+            self._passos = []
+        return self._passos
+
+    def passo(self, texto):
+        """Frase curta do passo a passo. A tela mostra ao vivo e o relatório guarda numa seção fechada."""
+        lista = self.passos()
+        if len(lista) < self.LIMITE_PASSOS:
+            lista.append(_frase(texto, 180))
+
+    def parcial(self):
+        """O que já foi feito até agora (consultas, buscas, trabalhos). Serve para o relatório de descarte."""
+        if not hasattr(self, "_parcial"):
+            self._parcial = {}
+        return self._parcial
+
+    def ajustadores(self):
+        """Funções chamadas quando a pessoa retoma uma pausa com um ajuste escrito."""
+        if not hasattr(self, "_ajustadores"):
+            self._ajustadores = []
+        return self._ajustadores
+
+    def ajustes_para_buscas(self):
+        """Ajustes da pausa que as buscas ainda não levaram em conta."""
+        if not hasattr(self, "_ajustes_buscas"):
+            self._ajustes_buscas = []
+        return self._ajustes_buscas
+
+    def aplicar_ajuste(self, texto):
+        self.passo(f'Ajuste pedido na pausa: "{texto}"')
+        for funcao in list(self.ajustadores()):
+            try:
+                funcao(texto)
+            except ErroInterrompido:
+                raise
+            except Exception as erro:  # um ajuste que falhou não derruba a pesquisa
+                self.passo(f"Não consegui aplicar o ajuste a esta etapa ({type(erro).__name__}).")
 
     def etapa(self, codigo, titulo, total=0):
         print("\n" + titulo + "...")
@@ -1341,14 +1578,19 @@ def converter_trabalho(item):
     scielo = (doi.lower().startswith("https://doi.org/10.1590/")
               or "scielo" in pagina.lower() or "scielo" in link_aberto.lower())
     brasil = False
+    pais_conhecido = False
     for a in item.get("authorships") or []:
         a = a if isinstance(a, dict) else {}
         paises = [str(p).upper() for p in a.get("countries") or [] if isinstance(p, str)]
         paises += [str(i.get("country_code") or "").upper() for i in a.get("institutions") or []
                    if isinstance(i, dict)]
+        paises = [p for p in paises if p]
+        if paises:
+            pais_conhecido = True
         if "BR" in paises:
             brasil = True
             break
+    idioma = _texto(item.get("language")).lower()
     return {
         "id": _texto(item.get("id")),
         "fonte": "OpenAlex",
@@ -1367,6 +1609,8 @@ def converter_trabalho(item):
         "citacoes": item.get("cited_by_count") if isinstance(item.get("cited_by_count"), int) else None,
         "scielo": scielo,
         "brasil": brasil,
+        "pais_conhecido": pais_conhecido,
+        "idiomas": [idioma] if idioma else [],
         "retratado": item.get("is_retracted") is True,
     }
 
@@ -1495,6 +1739,7 @@ def converter_bdtd(reg):
         "citacoes": None,  # a BDTD não informa quantas vezes uma tese foi citada
         "scielo": False,
         "brasil": True,
+        "pais_conhecido": True,
         "idiomas": idiomas,
     }
 
@@ -1921,6 +2166,7 @@ def converter_doaj(r):
         "citacoes": None,
         "scielo": doi.lower().startswith("10.1590/"),
         "brasil": pais == "BR" or parece_do_brasil(afiliacoes),
+        "pais_conhecido": bool(pais),  # país da revista
         "idiomas": [],  # o DOAJ só informa os idiomas da revista
         "idiomas_revista": idiomas_revista,
     }
@@ -2409,8 +2655,66 @@ def _escolher(lista, vagas, prioridade_brasil=False):
     return sorted(brasileiros + resto, key=lambda r: posicao[id(r)])
 
 
+MAXIMO_FILA = 150  # trabalhos guardados na fila de espera do próximo "Buscar mais"
+
+
+def cota_por_assunto(teto, n_assuntos):
+    """Quantas vagas um mesmo assunto pode ocupar: no máximo um terço, e menos quando há muitos assuntos
+    (o dobro da parte justa). Assim o tema com mais publicações não engole os outros."""
+    if teto <= 0 or n_assuntos <= 1:
+        return 0  # sem cota
+    return max(1, min(int(math.ceil(teto / 3)), int(math.ceil(2 * teto / n_assuntos))))
+
+
+def _com_cota(lista, vagas, cota):
+    """Reordena a lista: primeiro os que cabem na cota do seu assunto, depois os que passaram dela (estes só
+    entram se sobrar vaga). Devolve (lista_reordenada, quantos_passaram_da_cota)."""
+    if cota <= 0 or len(lista) <= vagas:
+        return lista, 0
+    contagem, dentro, fora = {}, [], []
+    for r in lista:
+        a = r.get("assunto_principal") or 0
+        if a and contagem.get(a, 0) >= cota:
+            fora.append(r)
+        else:
+            contagem[a] = contagem.get(a, 0) + 1
+            dentro.append(r)
+    return dentro + fora, len(fora)
+
+
+def limpar_item_fila(x):
+    """Confere um trabalho lido da fila de espera do pesquisa.json (é um arquivo: tudo é conferido de novo)."""
+    if not isinstance(x, dict) or not isinstance(x.get("titulo"), str) or not x["titulo"].strip():
+        return None
+    item = {}
+    for chave, valor in x.items():
+        if not isinstance(chave, str) or chave.startswith("_"):
+            continue
+        if ("url" in chave or "link" in chave) and isinstance(valor, str):
+            if not valor.lower().startswith(("http://", "https://")):
+                continue
+        if isinstance(valor, (str, int, float, bool)) or valor is None:
+            item[chave] = valor[:TAMANHO_MAXIMO_RESUMO * 2] if isinstance(valor, str) else valor
+        elif isinstance(valor, list) and all(isinstance(v, (str, int, float)) for v in valor):
+            if "url" in chave:
+                valor = [v for v in valor if isinstance(v, str) and v.lower().startswith(("http://", "https://"))]
+            item[chave] = valor[:50]
+    for chave, tipo, padrao in (("resumo", str, ""), ("autores", list, []), ("fontes", list, []),
+                                ("achado_por", list, []), ("idiomas", list, [])):
+        if not isinstance(item.get(chave), tipo):
+            item[chave] = padrao
+    if not isinstance(item.get("ano"), int) or isinstance(item.get("ano"), bool):
+        item["ano"] = None
+    if not isinstance(item.get("assunto_principal"), int) or isinstance(item.get("assunto_principal"), bool):
+        item["assunto_principal"] = 0
+    for campo in ("nota", "assuntos_atendidos", "motivo", "aviso", "uid", "leitura", "analise", "trechos",
+                  "notas_assuntos", "aviso_nao_interessa", "nota_antes_ajuste", "marcado_irrelevante", "da_fila"):
+        item.pop(campo, None)
+    return item
+
+
 def juntar_candidatos(resultados_por_consulta, teto, ignorar=None, prioridade_brasil=False, teto_extra=0,
-                      estatisticas=None):
+                      estatisticas=None, assunto_das_consultas=None, n_assuntos=0, fila=None):
     """Remove duplicados, prioriza quem foi achado por várias buscas e aplica o teto.
 
     resultados_por_consulta: lista (uma por busca) de listas de trabalhos já convertidos,
@@ -2423,7 +2727,21 @@ def juntar_candidatos(resultados_por_consulta, teto, ignorar=None, prioridade_br
     pulados = set()
     por_chave = {}
     ordem = []
+    # A fila de espera da busca anterior entra primeiro (sem precisar buscar de novo).
+    for t in fila or []:
+        chaves = chaves_do_trabalho(t)
+        if (ignorar and any(c in ignorar for c in chaves)) or any(c in por_chave for c in chaves):
+            continue
+        registro = dict(t, achado_por=set(), fontes=set(t.get("fontes") or []), da_fila=True,
+                        melhor_posicao=int(t.get("melhor_posicao") or 0))
+        registro["_vezes_antes"] = int(t.get("vezes_encontrado") or 1)
+        for c in chaves:
+            por_chave[c] = len(ordem)
+        ordem.append(registro)
     for indice_consulta, trabalhos in enumerate(resultados_por_consulta):
+        assunto = 0
+        if assunto_das_consultas and indice_consulta < len(assunto_das_consultas):
+            assunto = assunto_das_consultas[indice_consulta] or 0
         for posicao, t in enumerate(trabalhos):
             chaves = chaves_do_trabalho(t)
             if ignorar and any(c in ignorar for c in chaves):
@@ -2431,7 +2749,7 @@ def juntar_candidatos(resultados_por_consulta, teto, ignorar=None, prioridade_br
                 continue
             existente = next((por_chave[c] for c in chaves if c in por_chave), None)
             if existente is None:
-                registro = dict(t, achado_por=set(), melhor_posicao=posicao, fontes=set())
+                registro = dict(t, achado_por=set(), melhor_posicao=posicao, fontes=set(), assunto_principal=assunto)
                 existente = len(ordem)
                 ordem.append(registro)
             registro = ordem[existente]
@@ -2439,6 +2757,9 @@ def juntar_candidatos(resultados_por_consulta, teto, ignorar=None, prioridade_br
             registro["fontes"].add(t.get("fonte") or "OpenAlex")
             registro["melhor_posicao"] = min(registro["melhor_posicao"], posicao)
             registro["brasil"] = bool(registro.get("brasil") or t.get("brasil"))
+            registro["pais_conhecido"] = bool(registro.get("pais_conhecido") or t.get("pais_conhecido"))
+            if not registro.get("idiomas") and t.get("idiomas"):
+                registro["idiomas"] = list(t["idiomas"])
             registro["scielo"] = bool(registro.get("scielo") or t.get("scielo"))
             if t.get("citacoes") is not None:  # o mesmo trabalho em duas bases: vale o número que alguém informou
                 atual = registro.get("citacoes")
@@ -2457,18 +2778,69 @@ def juntar_candidatos(resultados_por_consulta, teto, ignorar=None, prioridade_br
                     lista.append(u)
             for c in chaves:
                 por_chave[c] = existente
-    ordem.sort(key=lambda r: (-len(r["achado_por"]), r["melhor_posicao"], 0 if r["resumo"] else 1))
+    ordem.sort(key=lambda r: (0 if r.get("da_fila") else 1, -len(r["achado_por"]), r["melhor_posicao"],
+                              0 if r["resumo"] else 1))
     for r in ordem:
-        r["vezes_encontrado"] = len(r["achado_por"])
+        r["vezes_encontrado"] = max(len(r["achado_por"]), r.pop("_vezes_antes", 0))
         r["achado_por"] = sorted(r["achado_por"])
         r["fontes"] = sorted(r["fontes"])
+        r.setdefault("assunto_principal", 0)
     principais = [r for r in ordem if any(f in FONTES_PRINCIPAIS for f in r["fontes"])]
     so_extras = [r for r in ordem if not any(f in FONTES_PRINCIPAIS for f in r["fontes"])]
-    escolhidos = _escolher(principais, teto, prioridade_brasil) + _escolher(so_extras, teto_extra, prioridade_brasil)
+    cota = cota_por_assunto(teto, n_assuntos)
+    principais_cota, passaram = _com_cota(principais, teto, cota)
+    extras_cota, passaram_extras = _com_cota(so_extras, teto_extra, cota_por_assunto(teto_extra, n_assuntos))
+    escolhidos = _escolher(principais_cota, teto, prioridade_brasil) + _escolher(extras_cota, teto_extra,
+                                                                                    prioridade_brasil)
+    ja = {id(r) for r in escolhidos}
+    fila_nova = [r for r in principais_cota + extras_cota if id(r) not in ja][:MAXIMO_FILA]
+    vindos_da_fila = sum(1 for r in escolhidos if r.get("da_fila"))
+    for r in ordem:
+        r.pop("da_fila", None)
     if estatisticas is not None:
         estatisticas.update(encontrados=len(ordem), pulados=len(pulados), escolhidos=len(escolhidos),
-                            so_extras=len(so_extras))
+                            so_extras=len(so_extras), fila=fila_nova, cota=cota,
+                            fora_da_cota=bool((passaram or passaram_extras) and fila_nova),
+                            vindos_da_fila=vindos_da_fila)
     return escolhidos
+
+
+def revisar_buscas(cliente, pesquisa, ajuste, textos, contador=None):
+    """A pessoa pausou e escreveu um ajuste: a IA barata diz, para cada busca que ainda falta, se mantém, troca
+    ou pula. Devolve uma lista do mesmo tamanho: None (manter), "" (pular) ou o texto novo."""
+    if not textos:
+        return []
+    lista = "\n".join(f"{i}. {x[:200]}" for i, x in enumerate(textos, 1))
+    mensagem = f"""Um estudante está pesquisando trabalhos acadêmicos. Tema: {_frase(pesquisa.get("descricao"), 600)}
+Ele pausou a pesquisa e pediu este ajuste: "{_frase(ajuste, 500)}"
+
+Estas são as buscas que ainda vão ser feitas nas bases acadêmicas:
+{lista}
+
+Para cada busca, decida: "manter" (já combina com o ajuste), "trocar" (escreva uma busca nova, curta, no MESMO idioma da original, que respeite o ajuste) ou "pular" (a busca vai contra o ajuste e não tem conserto). Mude só o necessário.
+
+Responda SOMENTE com este JSON:
+{{"buscas": [{{"n": 1, "acao": "manter", "nova": ""}}]}}"""
+    dados = _chamar_ajuda(cliente, mensagem, contador)
+    itens = dados.get("buscas") if isinstance(dados, dict) else None
+    saida = [None] * len(textos)
+    for item in itens if isinstance(itens, list) else []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            n = int(item.get("n"))
+        except (TypeError, ValueError):
+            continue
+        if not 1 <= n <= len(textos):
+            continue
+        acao = str(item.get("acao") or "").strip().lower()
+        if acao == "pular":
+            saida[n - 1] = ""
+        elif acao == "trocar":
+            nova = _frase(item.get("nova"), 200)
+            if nova and nova.lower() != textos[n - 1].lower():
+                saida[n - 1] = nova
+    return saida
 
 
 def novo_estado_buscas():
@@ -2480,17 +2852,68 @@ def novo_estado_buscas():
 
 def fazer_buscas(plano, pesquisa, sessao, espera_inicial, andamento, estado, titulo, pagina=1):
     """Faz as buscas do plano. Devolve (resultados_por_busca, registro_das_buscas, avisos)."""
-    andamento.etapa("busca", titulo, len(plano))
-    estado["espera_inicial"] = espera_inicial
     avisos, registro, resultados = [], [], []
+    parcial = andamento.parcial()
+    parcial.setdefault("resultados", []).append(resultados)  # o que já veio (para o relatório de descarte)
+    parcial.setdefault("registro", []).append(registro)
+    posicao = {"i": 0}
+
+    def revisar_pendentes(_texto=None):
+        pendentes = andamento.ajustes_para_buscas()
+        revisor = getattr(andamento, "revisor_buscas", None)
+        if not pendentes or revisor is None:
+            return
+        ajuste = " / ".join(pendentes)
+        del pendentes[:]
+        unicas, vistos = [], set()
+        for _fonte, c in plano[posicao["i"]:]:
+            if id(c) not in vistos and not c.get("pular"):
+                vistos.add(id(c))
+                unicas.append(c)
+        if not unicas:
+            return
+        andamento.passo("Revendo as buscas que faltam com o ajuste...")
+        novas = revisor(ajuste, [c["texto"] for c in unicas])
+        mudou = False
+        for c, nova in zip(unicas, novas):
+            if nova == "":
+                c["pular"] = True
+                mudou = True
+                andamento.passo(f'Busca pulada por causa do ajuste: "{c["texto"]}"')
+            elif nova:
+                andamento.passo(f'Busca trocada por causa do ajuste: "{c["texto"]}" → "{nova}"')
+                c["texto"] = nova
+                mudou = True
+        if not mudou:
+            andamento.passo("As buscas que faltam já combinavam com o ajuste.")
+
+    andamento.ajustadores().append(revisar_pendentes)
+    try:
+        andamento.etapa("busca", titulo, len(plano))
+        revisar_pendentes()  # ajuste feito numa pausa antes das buscas começarem
+        return _fazer_buscas(plano, pesquisa, sessao, espera_inicial, andamento, estado, pagina, avisos, registro,
+                             resultados, posicao)
+    finally:
+        andamento.ajustadores().remove(revisar_pendentes)
+
+
+def _fazer_buscas(plano, pesquisa, sessao, espera_inicial, andamento, estado, pagina, avisos, registro, resultados,
+                  posicao):
+    estado["espera_inicial"] = espera_inicial
     so_br = so_brasil(pesquisa)
     for i, (fonte, consulta) in enumerate(plano, 1):
+        posicao["i"] = i - 1
+        andamento.info(f"Busca {i}/{len(plano)} ({NOMES_FONTE.get(fonte, fonte)}): {consulta['texto']}")
         entrada = {"texto": consulta["texto"], "idioma": consulta["idioma"], "assunto": consulta["assunto"],
                    "fonte": fonte, "resultados": 0, "situacao": "ok"}
         if pagina > 1:
             entrada["pagina"] = int(pagina)
         registro.append(entrada)
-        andamento.info(f"Busca {i}/{len(plano)} ({NOMES_FONTE.get(fonte, fonte)}): {consulta['texto']}")
+        if consulta.get("pular"):
+            entrada["situacao"] = "pulada (ajuste da pausa)"
+            resultados.append([])
+            andamento.avancar()
+            continue
         if fonte == "bdtd":
             trabalhos = _busca_bdtd(consulta, pesquisa, sessao, espera_inicial, estado, entrada, avisos, pagina)
         elif fonte in ("openalex", "openalex_br"):
@@ -2500,6 +2923,11 @@ def fazer_buscas(plano, pesquisa, sessao, espera_inicial, andamento, estado, tit
             trabalhos = _busca_extra(fonte, consulta, pesquisa, sessao, estado, entrada, avisos)
         entrada["resultados"] = len(trabalhos)
         resultados.append(trabalhos)
+        nome = NOMES_FONTE.get(fonte, fonte)
+        if _ok(entrada):
+            andamento.passo(f'{nome}: {len(trabalhos)} encontrado(s) com "{consulta["texto"]}"')
+        else:
+            andamento.passo(f'{nome}: a busca "{consulta["texto"]}" não funcionou ({entrada["situacao"]})')
         andamento.avancar()
     return resultados, registro, avisos
 
@@ -2516,14 +2944,20 @@ def conferir_buscas(registro, avisos, estado):
         raise ErroAmigavel("Todas as buscas falharam. Tente de novo mais tarde.")
 
 
-def juntar_da_pesquisa(resultados, pesquisa, ignorar=None, estatisticas=None):
-    """juntar_candidatos com os limites do perfil e as escolhas do formulário."""
+def juntar_da_pesquisa(resultados, pesquisa, ignorar=None, estatisticas=None, assuntos=None, fila=None):
+    """juntar_candidatos com os limites do perfil, as escolhas do formulário e a cota por assunto.
+    assuntos: o número do assunto de cada busca (na mesma ordem dos resultados)."""
     config = PERFIS[pesquisa["perfil"]]
     teto = min(config["teto"], TETO_CANDIDATOS)
     teto_extra = config["teto_extra"] if pesquisa.get("fontes_extras") else 0
     prioridade = prioriza_brasil(pesquisa) and not so_brasil(pesquisa)
     return juntar_candidatos(resultados, teto, ignorar=ignorar, prioridade_brasil=prioridade,
-                             teto_extra=teto_extra, estatisticas=estatisticas)
+                             teto_extra=teto_extra, estatisticas=estatisticas, assunto_das_consultas=assuntos,
+                             n_assuntos=len(pesquisa.get("assuntos") or []), fila=fila)
+
+
+def assuntos_do_plano(plano):
+    return [c.get("assunto") if isinstance(c.get("assunto"), int) else 0 for _fonte, c in plano]
 
 
 def buscar_tudo(consultas, pesquisa, sessao=None, espera_inicial=2.0, andamento=None, ignorar=None,
@@ -2540,7 +2974,7 @@ def buscar_tudo(consultas, pesquisa, sessao=None, espera_inicial=2.0, andamento=
                                                 "Buscando trabalhos reais nas bases")
     conferir_buscas(registro, avisos, estado)
     estat = estatisticas if estatisticas is not None else {}
-    candidatos = juntar_da_pesquisa(resultados, pesquisa, ignorar, estat)
+    candidatos = juntar_da_pesquisa(resultados, pesquisa, ignorar, estat, assuntos=assuntos_do_plano(plano))
     estat["extras"] = resumo_fontes_extras(estado, candidatos)
     return candidatos, registro, avisos
 
@@ -2550,14 +2984,57 @@ def buscar_tudo(consultas, pesquisa, sessao=None, espera_inicial=2.0, andamento=
 # =============================================================================
 
 RIGOR = {
-    "tcc": ("Seja RIGOROSO. Nota 8 a 10 só para trabalhos cujo foco principal é exatamente o assunto, "
-            "no contexto descrito. Trabalhos que apenas compartilham palavras-chave mas têm outro foco "
-            "(ex.: toxinas de veneno quando a pesquisa é sobre convivência com serpentes) recebem 0 a 3."),
-    "livre": ("Valorize trabalhos que tratam de aspectos específicos, nichos ou ângulos pouco óbvios "
-              "dos assuntos. Ainda assim, trabalhos com outro foco recebem nota baixa (0 a 3)."),
-    "grupo": ("Seja um pouco mais flexível: valorize textos introdutórios, revisões e visões gerais "
-              "confiáveis, fáceis de citar numa apresentação. Trabalhos com outro foco recebem nota baixa (0 a 3)."),
+    "tcc": ("Seja RIGOROSO dentro de cada assunto: 8 a 10 só se aquele assunto é tratado de forma central no "
+            "trabalho. Usar as mesmas palavras com outro foco (ex.: toxinas de veneno num assunto sobre "
+            "convivência com serpentes) vale 0 a 3 naquele assunto."),
+    "livre": ("Valorize trabalhos que tratam de aspectos específicos, nichos ou ângulos pouco óbvios de um "
+              "assunto. Ainda assim, usar as mesmas palavras com outro foco vale 0 a 3 naquele assunto."),
+    "grupo": ("Seja um pouco mais flexível: valorize textos introdutórios, revisões e visões gerais de um "
+              "assunto, fáceis de citar numa apresentação. Usar as mesmas palavras com outro foco vale 0 a 3."),
 }
+
+BONUS_VARIOS_ASSUNTOS = 1  # quem trata bem (7 ou mais) de 2 assuntos ou mais ganha 1 ponto, até 10
+NOTA_ATENDE_ASSUNTO = 5    # a partir desta nota, o assunto aparece como "atendido" no cartão
+
+
+def criterio_da_nota(pesquisa):
+    """Como dar a nota: o que importa é o quanto o trabalho tem a ver com os assuntos, nunca a qualidade."""
+    return f"""Como dar a nota (o que importa é o quanto o trabalho TEM A VER com os assuntos; NÃO julgue a qualidade do estudo):
+- Dê uma nota de 0 a 10 para CADA assunto em "notas_assuntos": o quanto o trabalho trata DAQUELE assunto.
+  9-10 = trata diretamente daquele assunto | 7-8 = trata bastante dele | 5-6 = trata em parte | 3-4 = só toca de leve | 0-2 = não trata
+- Julgue cada assunto pelas palavras DELE. Se o assunto cita um lugar, grupo ou situação (ex.: "na Amazônia"), isso conta naquele assunto. Se o assunto não cita, um estudo de outro lugar NÃO perde ponto por isso.
+- O contexto da pesquisa serve só para você entender o tema: NÃO é uma lista de exigências. Ninguém espera que um trabalho trate de todos os assuntos. Um trabalho que trata muito de UM assunto merece nota alta NAQUELE assunto, mesmo sem falar dos outros.
+- Assuntos que NÃO interessam: se um deles é o FOCO PRINCIPAL do trabalho, dê 0 a 2 em todos os assuntos. Se ele só aparece de lado (ex.: parte dos testes foi feita num zoológico, mas o trabalho trata de um dos assuntos), avalie normalmente pelos assuntos, desconte 1 ou 2 pontos e explique em "aviso_nao_interessa" numa frase curta em português (ex.: "Atenção: os testes foram feitos com serpentes de zoológico, tema que você marcou como não interessa."). Se nada disso aparece, use "".
+{RIGOR[pesquisa['perfil']]}"""
+
+
+def ler_notas_por_assunto(item, n_assuntos):
+    """Lê "notas_assuntos" da resposta da IA (aceita {"A2": 8}, {"2": 8} ou [{"assunto": "A2", "nota": 8}]).
+    Devolve (nota_final, pares) com pares = [[2, 8], [4, 7]] (do mais alto para o mais baixo), ou None."""
+    bruto = item.get("notas_assuntos") if isinstance(item, dict) else None
+    if isinstance(bruto, list):
+        bruto = {str(x.get("assunto")): x.get("nota") for x in bruto if isinstance(x, dict)}
+    if not isinstance(bruto, dict) or not bruto:
+        return None
+    notas = {}
+    for chave, valor in bruto.items():
+        m = re.search(r"\d+", str(chave))
+        if not m or not 1 <= int(m.group()) <= n_assuntos:
+            continue
+        try:
+            n = float(valor)
+        except (TypeError, ValueError):
+            continue
+        if math.isnan(n):
+            continue
+        notas[int(m.group())] = int(round(max(0.0, min(10.0, n))))
+    if not notas:
+        return None
+    melhor = max(notas.values())
+    fortes = sum(1 for n in notas.values() if n >= 7)
+    final = min(10, melhor + (BONUS_VARIOS_ASSUNTOS if fortes >= 2 else 0))
+    pares = sorted(([i, n] for i, n in notas.items() if n > 0), key=lambda p: (-p[1], p[0]))
+    return final, pares
 
 
 def montar_prompt_avaliacao(lote, pesquisa):
@@ -2598,29 +3075,34 @@ def montar_prompt_avaliacao(lote, pesquisa):
 Assuntos de estudo:
 {assuntos}
 
-Assuntos que NÃO interessam (nota baixa se este for o foco do trabalho):
+Assuntos que NÃO interessam (só derrubam a nota quando são o FOCO do trabalho; veja abaixo):
 {exclusoes}
 {ajustes}
-Escala da nota (0 a 10):
-9-10 = trata diretamente do assunto, no contexto da pesquisa
-7-8 = muito útil, foco bem próximo
-5-6 = parcialmente útil
-3-4 = tangencial
-0-2 = fora do foco (mesmo que use palavras parecidas)
-{RIGOR[pesquisa['perfil']]}
-Se o trabalho não tem resumo, a nota máxima é 6{" (a não ser que traga a análise do texto completo)" if com_analise else ""}.
+{criterio_da_nota(pesquisa)}
+Se o trabalho não tem resumo, avalie pelo título (o programa limita a nota a 6){" (a não ser que traga a análise do texto completo)" if com_analise else ""}.
 {regra_analise}
 Trabalhos a avaliar:
 {json.dumps(trabalhos, ensure_ascii=False, indent=1)}
 
 Responda SOMENTE com este JSON, com um item para CADA trabalho:
-{{"avaliacoes": [{{"id": "c1", "nota": 7, "assuntos": ["A1"], "motivo": "...", "titulo_pt": "...", "resumo_pt": "..."}}]}}
+{{"avaliacoes": [{{"id": "c1", "notas_assuntos": {{"A1": 0, "A2": 8}}, "aviso_nao_interessa": "", "motivo": "...", "titulo_pt": "...", "resumo_pt": "..."}}]}}
 Regras de cada campo:
-- "assuntos": os códigos (A1, A2...) que o trabalho atende; use [] se não atende nenhum.
-- "motivo": uma frase curta em português explicando por que o trabalho serve ou não.
+- "notas_assuntos": uma nota de 0 a 10 para CADA assunto (A1, A2...), como explicado acima.
+- "aviso_nao_interessa": "" ou a frase de aviso explicada acima.
+- "motivo": uma frase curta em português dizendo de quais assuntos o trabalho trata (ou por que não trata de nenhum).
 - "titulo_pt": se "traduzir_titulo" for true e o título NÃO estiver em português, a tradução fiel do título para o português do Brasil; caso contrário, "".
 - "resumo_pt": se "resumir" for true E a nota for {NOTA_MINIMA_RESUMO_PT} ou mais, escreva 2 ou 3 frases simples em português do Brasil contando o que o trabalho estudou e o que encontrou, usando SOMENTE informações do resumo fornecido (não acrescente nada); caso contrário, ""."""
     return sistema, mensagem
+
+
+def guardar_notas_por_assunto(c, pares, indices_antigos):
+    """Grava as notas por assunto e a lista dos assuntos atendidos (nota 5 ou mais)."""
+    if pares:
+        c["notas_assuntos"] = pares
+        c["assuntos_atendidos"] = sorted(i for i, n in pares if n >= NOTA_ATENDE_ASSUNTO)
+    else:
+        c.pop("notas_assuntos", None)
+        c["assuntos_atendidos"] = sorted(indices_antigos)
 
 
 def aplicar_avaliacoes(lote, dados, pesquisa):
@@ -2639,15 +3121,20 @@ def aplicar_avaliacoes(lote, dados, pesquisa):
         if item is None:
             faltando.append(c)
             continue
-        try:
-            nota = float(item.get("nota"))
-        except (TypeError, ValueError):
-            faltando.append(c)
-            continue
-        if math.isnan(nota):
-            faltando.append(c)
-            continue
-        nota = int(round(max(0.0, min(10.0, nota))))
+        por_assunto = ler_notas_por_assunto(item, n_assuntos)
+        if por_assunto:
+            nota, pares = por_assunto
+        else:  # resposta no formato antigo (uma nota só)
+            pares = None
+            try:
+                nota = float(item.get("nota"))
+            except (TypeError, ValueError):
+                faltando.append(c)
+                continue
+            if math.isnan(nota):
+                faltando.append(c)
+                continue
+            nota = int(round(max(0.0, min(10.0, nota))))
         aviso = ""
         sem_limite = None  # nota que o título merecia, antes do limite de 6 (serve para decidir quem vale a leitura completa)
         if not c["resumo"] and not c.get("analise"):
@@ -2666,7 +3153,12 @@ def aplicar_avaliacoes(lote, dados, pesquisa):
             c["nota_sem_limite"] = sem_limite
         else:
             c.pop("nota_sem_limite", None)
-        c["assuntos_atendidos"] = sorted(indices)
+        guardar_notas_por_assunto(c, pares, indices)
+        aviso_ni = " ".join(_texto(item.get("aviso_nao_interessa")).split())[:300]
+        if aviso_ni:
+            c["aviso_nao_interessa"] = aviso_ni
+        else:
+            c.pop("aviso_nao_interessa", None)
         c["motivo"] = motivo.strip() if isinstance(motivo, str) and motivo.strip() else "(a IA não explicou)"
         c["aviso"] = aviso
         titulo_pt = " ".join(_texto(item.get("titulo_pt")).split())[:300]
@@ -2721,7 +3213,8 @@ def avaliar_candidatos(cliente, candidatos, pesquisa, contador, andamento=None, 
     andamento = andamento or Andamento()
     for i, c in enumerate(candidatos, 1):
         c["_cod"] = f"c{i}"
-        for campo in ("nota", "assuntos_atendidos", "motivo", "aviso"):
+        for campo in ("nota", "assuntos_atendidos", "motivo", "aviso", "nota_antes_ajuste", "notas_assuntos",
+                      "aviso_nao_interessa"):
             c.pop(campo, None)
     aplicar_marcados(candidatos)
     a_avaliar = [c for c in candidatos if not c.get("marcado_irrelevante")]
@@ -2746,6 +3239,12 @@ def avaliar_candidatos(cliente, candidatos, pesquisa, contador, andamento=None, 
                     break
                 andamento.info(f"A IA pediu uma pausa (limite de uso por minuto). Esperando {pausa_limite} segundos...")
                 time.sleep(pausa_limite)
+        for c in lote:
+            titulo = (c.get("titulo_pt") or c.get("titulo") or "")[:90]
+            if c.get("nota") is None:
+                andamento.passo(f"Sem nota: {titulo}")
+            else:
+                andamento.passo(f"Nota {c['nota']}: {titulo}")
         andamento.avancar()
     if perdidos:
         texto = (f"A IA pediu pausas seguidas e {perdidos} trabalho(s) ficaram sem avaliação. "
@@ -3424,7 +3923,7 @@ def montar_prompt_leitura(c, leitura, pesquisa):
 Assuntos de estudo:
 {assuntos}
 
-Assuntos que NÃO interessam (nota baixa se este for o foco do trabalho):
+Assuntos que NÃO interessam (só derrubam a nota quando são o FOCO do trabalho; veja abaixo):
 {exclusoes}
 {_texto_ajustes(pesquisa)}
 Trabalho lido:
@@ -3433,13 +3932,8 @@ Trabalho lido:
 - Resumo original: {resumo}
 - Nota dada antes, só pelo resumo: {c.get('nota')}
 
-{parcial}Escala da nota (0 a 10), agora com base no texto lido:
-9-10 = trata diretamente do assunto, no contexto da pesquisa
-7-8 = muito útil, foco bem próximo
-5-6 = parcialmente útil
-3-4 = tangencial
-0-2 = fora do foco (mesmo que use palavras parecidas)
-{RIGOR[pesquisa['perfil']]}
+{parcial}Agora as notas são com base no texto lido.
+{criterio_da_nota(pesquisa)}
 Pode subir ou descer a nota em relação à nota dada pelo resumo, se o texto mostrar que o trabalho é mais ou menos útil do que parecia.
 Ler o texto inteiro NÃO vale ponto: só suba a nota se o texto mostrar que o trabalho atende melhor aos assuntos do que o resumo indicava. Se o texto só confirma o resumo, mantenha a nota.
 
@@ -3449,10 +3943,11 @@ O TEXTO DO TRABALHO está entre as marcas <<<{marca} INÍCIO>>> e <<<{marca} FIM
 <<<{marca} FIM>>>
 
 Responda SOMENTE com este JSON:
-{{"nota": 7, "assuntos": ["A1"], "motivo": "...", "objetivo": "...", "metodo": "...", "resultados": "...", "limitacoes": "...", "trechos": [{{"original": "...", "traducao": "..."}}]}}
+{{"notas_assuntos": {{"A1": 0, "A2": 8}}, "aviso_nao_interessa": "", "motivo": "...", "objetivo": "...", "metodo": "...", "resultados": "...", "limitacoes": "...", "trechos": [{{"original": "...", "traducao": "..."}}]}}
 Regras de cada campo:
-- "motivo": uma frase em português explicando a nota depois de ler o texto.
-- "assuntos": os códigos (A1, A2...) que o trabalho atende; [] se nenhum.
+- "notas_assuntos": uma nota de 0 a 10 para CADA assunto (A1, A2...), como explicado acima.
+- "aviso_nao_interessa": "" ou a frase de aviso explicada acima.
+- "motivo": uma frase em português dizendo de quais assuntos o trabalho trata, depois de ler o texto.
 - "objetivo", "metodo", "resultados", "limitacoes": de 1 a 3 frases simples em português do Brasil, só com o que está no texto lido.
 - "trechos": de 2 a 4 passagens que mais ajudam o tema da pesquisa, copiadas LETRA POR LETRA do texto, no idioma original (até 300 caracteres cada; não resuma, não corrija, não junte partes distantes e não copie as marcas [[página N]]). "traducao": tradução fiel do trecho para o português do Brasil, ou "" se o trecho já estiver em português."""
     return sistema, mensagem
@@ -3498,14 +3993,19 @@ def interpretar_leitura(dados, leitura, pesquisa):
     """Valida a resposta da IA sobre um texto lido. Levanta ErroFormatoIA se vier fora do formato."""
     if not isinstance(dados, dict):
         raise ErroFormatoIA("a resposta da leitura não veio como objeto")
-    try:
-        nota = float(dados.get("nota"))
-    except (TypeError, ValueError):
-        raise ErroFormatoIA("a resposta da leitura veio sem nota")
-    if math.isnan(nota):
-        raise ErroFormatoIA("a resposta da leitura veio sem nota")
-    nota = int(round(max(0.0, min(10.0, nota))))
     n_assuntos = len(pesquisa["assuntos"])
+    por_assunto = ler_notas_por_assunto(dados, n_assuntos)
+    if por_assunto:
+        nota, pares = por_assunto
+    else:  # formato antigo (uma nota só)
+        pares = None
+        try:
+            nota = float(dados.get("nota"))
+        except (TypeError, ValueError):
+            raise ErroFormatoIA("a resposta da leitura veio sem nota")
+        if math.isnan(nota):
+            raise ErroFormatoIA("a resposta da leitura veio sem nota")
+        nota = int(round(max(0.0, min(10.0, nota))))
     indices = []
     for a in dados.get("assuntos") or []:
         m = re.search(r"\d+", str(a))
@@ -3519,8 +4019,11 @@ def interpretar_leitura(dados, leitura, pesquisa):
     analise = {k: v for k, v in analise.items() if v}
     if not analise:
         raise ErroFormatoIA("a resposta da leitura veio sem análise")
+    if pares:
+        indices = [i for i, n in pares if n >= NOTA_ATENDE_ASSUNTO]
     return {"nota": nota, "assuntos": sorted(indices), "motivo": campo("motivo", 400), "analise": analise,
-            "trechos": verificar_trechos(dados.get("trechos"), leitura)}
+            "trechos": verificar_trechos(dados.get("trechos"), leitura), "notas_assuntos": pares,
+            "aviso_nao_interessa": campo("aviso_nao_interessa", 300)}
 
 
 def ler_trabalho(cliente, c, leitura, pesquisa, contador):
@@ -3543,8 +4046,13 @@ def aplicar_leitura(c, leitura, resultado):
     c.setdefault("nota_resumo", c.get("nota"))
     c["motivo_resumo"] = c.get("motivo", "")
     c["nota"] = resultado["nota"]
-    if resultado["assuntos"]:
+    if resultado.get("notas_assuntos"):
+        c["notas_assuntos"] = resultado["notas_assuntos"]
         c["assuntos_atendidos"] = resultado["assuntos"]
+    elif resultado["assuntos"]:
+        c["assuntos_atendidos"] = resultado["assuntos"]
+    if resultado.get("aviso_nao_interessa"):
+        c["aviso_nao_interessa"] = resultado["aviso_nao_interessa"]
     if resultado["motivo"]:
         c["motivo"] = resultado["motivo"]
     c["aviso"] = ""  # a regra "sem resumo, nota máxima 6" não vale para quem foi lido por inteiro
@@ -3642,11 +4150,14 @@ def ler_melhores(cliente, avaliados, pesquisa, contador, andamento=None, avisos=
                 interrompido = True
                 motivo_falha = "a leitura foi interrompida por um problema com a IA"
                 break
+        titulo = (c.get("titulo_pt") or c.get("titulo") or "")[:80]
         if resultado is None:
             marcar_so_resumo(c, motivo_falha)
+            andamento.passo(f"Não deu para ler o texto inteiro: {titulo}")
         else:
             aplicar_leitura(c, leitura, resultado)
             lidos += 1
+            andamento.passo(f"Texto lido ({ROTULO_LEITURA.get(c.get('leitura'), 'lido')}), nota {c.get('nota')}: {titulo}")
         andamento.avancar()
     if lidos == 0 and not interrompido:
         _avisar(andamento, avisos, f"Nenhum dos {len(escolhidos)} trabalhos de acesso aberto pôde ser lido por "
@@ -3737,14 +4248,14 @@ NOMES_TIPO = {
 
 CSS = """
 :root{--fundo:#f6f5f1;--cartao:#ffffff;--texto:#1d1d1f;--suave:#5f6368;--borda:#e2e0d8;
---destaque:#1f5fbf;--sobre-destaque:#ffffff;--alta:#1e7d3a;--media:#b26b00;--baixa:#9a2d2d;--br:#0b7a75;
+--destaque:#1f5fbf;--sobre-destaque:#ffffff;--alta:#1e7d3a;--media:#b26b00;--baixa:#9a2d2d;--br:#0b7a75;--amarelo:#8a6400;
 --etiqueta:#eef2fb;--aviso:#fff6e0;--aviso-borda:#e9c46a;--erro-fundo:#fdecec}
 :root[data-tema="escuro"]{--fundo:#15171a;--cartao:#1f2226;--texto:#e8e8e6;--suave:#a5a9ae;--borda:#33373d;
---destaque:#7fb0ff;--sobre-destaque:#0b1220;--alta:#5cc27a;--media:#f0b24a;--baixa:#ef7b7b;--br:#4fd1c5;
+--destaque:#7fb0ff;--sobre-destaque:#0b1220;--alta:#5cc27a;--media:#f0b24a;--baixa:#ef7b7b;--br:#4fd1c5;--amarelo:#ffd54a;
 --etiqueta:#26324a;--aviso:#2e2716;--aviso-borda:#7a6421;--erro-fundo:#3a1f1f}
 @media (prefers-color-scheme: dark){:root:not([data-tema="claro"]){--fundo:#15171a;--cartao:#1f2226;--texto:#e8e8e6;
 --suave:#a5a9ae;--borda:#33373d;--destaque:#7fb0ff;--sobre-destaque:#0b1220;--alta:#5cc27a;--media:#f0b24a;
---baixa:#ef7b7b;--br:#4fd1c5;--etiqueta:#26324a;--aviso:#2e2716;--aviso-borda:#7a6421;--erro-fundo:#3a1f1f}}
+--baixa:#ef7b7b;--br:#4fd1c5;--amarelo:#ffd54a;--etiqueta:#26324a;--aviso:#2e2716;--aviso-borda:#7a6421;--erro-fundo:#3a1f1f}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--fundo);color:var(--texto);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
@@ -3773,7 +4284,15 @@ button:hover{border-color:var(--destaque)}
 .etiqueta{background:var(--etiqueta);border-radius:999px;padding:2px 10px;font-size:.82rem}
 .etiqueta.aberto{background:transparent;border:1px solid var(--alta);color:var(--alta)}
 .etiqueta.br{background:transparent;border:1px solid var(--br);color:var(--br)}
+.etiqueta.pais-br{background:transparent;border:2px solid var(--amarelo);color:var(--amarelo);font-weight:700}
+.etiqueta.pais-fora{background:transparent;border:1px solid var(--suave);color:var(--suave)}
+.etiqueta.pais-nada{background:transparent;border:1px dashed var(--borda);color:var(--suave)}
+.etiqueta.idioma{background:transparent;border:1px solid var(--destaque);color:var(--destaque)}
 .etiqueta.retratado{background:var(--baixa);color:#fff;font-weight:700}
+.etiqueta.antes-ajuste{background:transparent;border:1px solid var(--baixa);color:var(--baixa);font-weight:600}
+.passo-a-passo{background:var(--cartao);border:1px solid var(--borda);border-radius:10px;padding:10px 14px;margin:24px 0}
+.passo-a-passo ol{margin:8px 0 0;padding-left:28px;color:var(--suave);font-size:.9rem}
+.passo-a-passo li{margin:2px 0;overflow-wrap:anywhere}
 .etiqueta.extra{background:transparent;border:1px dashed var(--destaque);color:var(--destaque)}
 .motivo{margin:8px 0}
 .alerta{color:var(--media);font-size:.9rem;margin:4px 0}
@@ -3804,6 +4323,9 @@ footer a{color:var(--destaque)}
 .etiqueta.lido-completo{background:transparent;border:1px solid var(--alta);color:var(--alta);font-weight:600}
 .etiqueta.lido-parcial{background:transparent;border:1px solid var(--media);color:var(--media);font-weight:600}
 .etiqueta.so-resumo{background:transparent;border:1px solid var(--borda);color:var(--suave)}
+.etiqueta.assunto{background:transparent;border:1px solid var(--destaque);color:var(--texto)}
+.etiqueta.assunto b{color:var(--destaque)}
+.etiqueta.so-titulo{background:transparent;border:1px dashed var(--media);color:var(--media);font-weight:600}
 .etiqueta.marcado{background:var(--erro-fundo);border:1px solid var(--baixa);color:var(--baixa)}
 .analise{background:var(--fundo);border-left:3px solid var(--alta);border-radius:6px;padding:8px 12px;margin:10px 0}
 .analise dl{margin:6px 0 0;display:grid;grid-template-columns:max-content 1fr;gap:4px 12px}
@@ -3888,6 +4410,8 @@ JS = r"""
   }
   document.addEventListener('DOMContentLoaded',function(){
     rotulo();
+    var volta=document.getElementById('voltar-programa');
+    if(volta&&(location.protocol==='http:'||location.protocol==='https:')&&location.pathname.indexOf('/relatorio/')===0){volta.hidden=false;volta.addEventListener('click',function(){location.href='/';});}
     var b=document.getElementById('botao-tema');
     if(b){b.addEventListener('click',function(){var novo=escuroAtivo()?'claro':'escuro';raiz.setAttribute('data-tema',novo);
       try{localStorage.setItem('tema-relatorio',novo);}catch(e){}rotulo();});}
@@ -4009,6 +4533,27 @@ ROTULO_LEITURA = {"completo": "Lido por completo", "parcial": "Lido em parte", "
 CLASSE_LEITURA = {"completo": "lido-completo", "parcial": "lido-parcial", "resumo": "so-resumo"}
 
 
+def sem_resumo(c):
+    return not (c.get("resumo") or "").strip()
+
+
+def etiqueta_leitura(c, usou_leitura=True):
+    """Como o trabalho foi avaliado: lido por completo, em parte, só pelo resumo ou só pelo título.
+    "Só pelo título" aparece sempre que a fonte não tinha resumo (com ou sem leitura completa)."""
+    leitura = c.get("leitura")
+    if leitura in ("completo", "parcial"):
+        rotulo = ROTULO_LEITURA[leitura]
+        if leitura == "parcial" and c.get("leitura_detalhe"):
+            rotulo += f" ({c['leitura_detalhe']})"
+        return f'<span class="etiqueta {CLASSE_LEITURA[leitura]}">{esc(rotulo)}</span>'
+    if sem_resumo(c):
+        return ('<span class="etiqueta so-titulo" title="A fonte não tinha resumo: a IA viu só o título, o tipo e a '
+                'revista (nota máxima 6)">Avaliado só pelo título</span>')
+    if usou_leitura and leitura == "resumo":
+        return f'<span class="etiqueta so-resumo">{esc(ROTULO_LEITURA["resumo"])}</span>'
+    return ""
+
+
 def _bloco_analise(c):
     analise = c.get("analise") or {}
     if not analise:
@@ -4037,6 +4582,52 @@ def _bloco_trechos(c):
             f'<ul>{"".join(itens)}</ul></div>')
 
 
+NOMES_IDIOMA = {
+    "pt": "português", "por": "português", "pt-br": "português", "pt_br": "português", "pt-pt": "português",
+    "portuguese": "português", "português": "português",
+    "en": "inglês", "eng": "inglês", "english": "inglês", "inglês": "inglês",
+    "es": "espanhol", "spa": "espanhol", "spanish": "espanhol", "espanhol": "espanhol",
+    "fr": "francês", "fra": "francês", "fre": "francês", "french": "francês",
+    "de": "alemão", "deu": "alemão", "ger": "alemão", "german": "alemão",
+    "it": "italiano", "ita": "italiano", "italian": "italiano",
+}
+
+
+def idiomas_do_trabalho(c):
+    """Nomes dos idiomas do trabalho, em português. No DOAJ, vale o idioma da revista quando ela só tem um."""
+    codigos = [str(i).strip().lower() for i in (c.get("idiomas") or []) if str(i).strip()]
+    if not codigos:
+        revista = [str(i).strip().lower() for i in (c.get("idiomas_revista") or []) if str(i).strip()]
+        if len(revista) == 1:
+            codigos = revista
+    nomes = []
+    for cod in codigos:
+        nome = NOMES_IDIOMA.get(cod) or f"outro idioma ({cod[:12]})"
+        if nome not in nomes:
+            nomes.append(nome)
+    return nomes
+
+
+def etiquetas_pais_idioma(c):
+    """Etiquetas de país e de idioma. Sem informação, a etiqueta diz isso, em vez de chutar."""
+    h = []
+    if c.get("brasil"):
+        h.append('<span class="etiqueta pais-br" title="Pelo menos um autor, instituição ou revista do Brasil">'
+                 "Brasileiro</span>")
+    elif c.get("pais_conhecido"):
+        h.append('<span class="etiqueta pais-fora" title="Os autores, instituições ou revista são de outro país">'
+                 "Estrangeiro</span>")
+    else:
+        h.append('<span class="etiqueta pais-nada" title="A fonte não informou o país">País não informado</span>')
+    nomes = idiomas_do_trabalho(c)
+    if nomes:
+        texto = "Em " + " e ".join(nomes[:2]) + (" e outros" if len(nomes) > 2 else "")
+        h.append(f'<span class="etiqueta idioma">{esc(texto)}</span>')
+    else:
+        h.append('<span class="etiqueta pais-nada" title="A fonte não informou o idioma">Idioma não informado</span>')
+    return h
+
+
 def _cartao(c, pesquisa, mostrar_citacao):
     nota = c.get("nota")
     texto_nota = str(nota) if nota is not None else "s/ nota"
@@ -4052,13 +4643,13 @@ def _cartao(c, pesquisa, mostrar_citacao):
     usou_leitura = bool(pesquisa.get("leitura"))
     if c.get("marcado_irrelevante"):
         etiquetas.append('<span class="etiqueta marcado">Marcado por você: não tem nada a ver</span>')
-    if usou_leitura and c.get("leitura") in CLASSE_LEITURA:
-        rotulo_leitura = ROTULO_LEITURA[c["leitura"]]
-        if c["leitura"] == "parcial" and c.get("leitura_detalhe"):
-            rotulo_leitura += f" ({c['leitura_detalhe']})"
-        etiquetas.append(f'<span class="etiqueta {CLASSE_LEITURA[c["leitura"]]}">{esc(rotulo_leitura)}</span>')
+    if usou_leitura or sem_resumo(c):
+        rotulo_leitura = etiqueta_leitura(c, usou_leitura)
+        if rotulo_leitura:
+            etiquetas.append(rotulo_leitura)
     if c.get("tipo"):
         etiquetas.append(f'<span class="etiqueta">{esc(NOMES_TIPO.get(c["tipo"], c["tipo"]))}</span>')
+    etiquetas += etiquetas_pais_idioma(c)
     if c.get("acesso_aberto"):
         etiquetas.append('<span class="etiqueta aberto">Acesso aberto</span>')
     fontes = c.get("fontes") or [c.get("fonte") or "OpenAlex"]
@@ -4069,14 +4660,21 @@ def _cartao(c, pesquisa, mostrar_citacao):
     for nome in fontes:
         if nome not in FONTES_PRINCIPAIS:
             etiquetas.append(f'<span class="etiqueta extra">{esc(nome)}</span>')
-    if c.get("brasil") and "BDTD" not in fontes:
-        etiquetas.append('<span class="etiqueta br">Produção brasileira</span>')
+    if c.get("nota_antes_ajuste"):
+        etiquetas.insert(0, '<span class="etiqueta antes-ajuste" title="Esta nota foi dada antes do ajuste que você '
+                            'escreveu na pausa">Nota dada antes do ajuste</span>')
     if c.get("retratado"):
         etiquetas.insert(0, '<span class="etiqueta retratado">RETRATADO: cancelado depois de publicado</span>')
     etiquetas.append(_etiqueta_citacoes(c))
-    for i in c.get("assuntos_atendidos") or []:
-        if 1 <= i <= len(pesquisa["assuntos"]):
-            etiquetas.append(f'<span class="etiqueta" title="Assunto {i}">{esc(pesquisa["assuntos"][i - 1])}</span>')
+    if c.get("notas_assuntos"):
+        for i, n in c["notas_assuntos"]:
+            if 1 <= i <= len(pesquisa["assuntos"]) and n >= NOTA_ATENDE_ASSUNTO:
+                etiquetas.append(f'<span class="etiqueta assunto" title="Assunto {i}: nota {n} neste assunto">'
+                                 f'{i}. {esc(pesquisa["assuntos"][i - 1])} · <b>{n}</b></span>')
+    else:
+        for i in c.get("assuntos_atendidos") or []:
+            if 1 <= i <= len(pesquisa["assuntos"]):
+                etiquetas.append(f'<span class="etiqueta" title="Assunto {i}">{esc(pesquisa["assuntos"][i - 1])}</span>')
     if c.get("vezes_encontrado", 1) > 1:
         etiquetas.append(f'<span class="etiqueta">Achado por {c["vezes_encontrado"]} buscas</span>')
     ancora = f' id="trab-{esc(c["uid"])}"' if c.get("uid") else ""
@@ -4099,6 +4697,8 @@ def _cartao(c, pesquisa, mostrar_citacao):
                       f'nota final, com o texto lido: {esc(nota)}</p>')
     if c.get("aviso"):
         partes.append(f'<p class="alerta">{esc(c["aviso"])}</p>')
+    if c.get("aviso_nao_interessa"):
+        partes.append(f'<p class="alerta nao-interessa">{esc(c["aviso_nao_interessa"])}</p>')
     if usou_leitura and c.get("leitura") == "resumo" and c.get("leitura_motivo"):
         partes.append(f'<p class="alerta">Por que só pelo resumo: {esc(c["leitura_motivo"])}.</p>')
     partes.append(_bloco_analise(c))
@@ -4216,9 +4816,7 @@ def _item_melhor(c):
     meta = " · ".join(p for p in (esc(autores_curto(c["autores"], 3)), esc(c.get("ano") or ""),
                                   esc(_texto_citacoes(c))) if p)
     alvo = ("#trab-" + esc(c["uid"])) if c.get("uid") else "#"
-    etiqueta = ""
-    if c.get("leitura") in CLASSE_LEITURA:
-        etiqueta = f'<span class="etiqueta {CLASSE_LEITURA[c["leitura"]]}">{esc(ROTULO_LEITURA[c["leitura"]])}</span>'
+    etiqueta = etiqueta_leitura(c)
     return (f'<li{_atributos_ordem(c)}><span class="mini {_classe_nota(nota)}">{esc(nota)}</span><div>'
             f'<a href="{alvo}">{esc(c.get("titulo_pt") or c["titulo"])}</a>'
             f'<div class="notas-lado">{meta}</div>{etiqueta}</div></li>')
@@ -4319,7 +4917,8 @@ def gerar_html(pesquisa, avaliados, registro, avisos, info):
     h.append(f'<h1>Relatório de pesquisa · {esc(config["nome"])}</h1>')
     h.append(f'<p class="sub">{esc(info.get("data", ""))}'
              + (f' · {esc(info["rotulo"])}' if info.get("rotulo") else "") + "</p>")
-    h.append('</div><button type="button" id="botao-tema">Modo escuro</button></header>')
+    h.append('</div><div class="topo-rel"><button type="button" id="voltar-programa" hidden>'
+             'Voltar ao Pesquisador</button> <button type="button" id="botao-tema">Modo escuro</button></div></header>')
 
     usou_leitura = bool(pesquisa.get("leitura"))
     if usou_leitura:
@@ -4448,6 +5047,13 @@ def gerar_html(pesquisa, avaliados, registro, avisos, info):
                  "todas as áreas. A Embrapa entra pelo Oasisbr, que reúne o Alice e a Infoteca-e.</li>")
     h.append("</ul>")
 
+    passos = info.get("passos") or []
+    if passos:
+        h.append(f'<details class="passo-a-passo"><summary>Passo a passo da pesquisa ({len(passos)} passos)</summary>'
+                 '<p class="sub">O que o programa fez, na ordem: buscas criadas, quantos trabalhos cada busca trouxe, '
+                 "notas dadas, pausas e ajustes.</p><ol>")
+        h.extend(f"<li>{esc(p)}</li>" for p in passos)
+        h.append("</ol></details>")
     h.append(f'<footer>Dados bibliográficos: <a href="https://openalex.org" target="_blank" rel="noopener noreferrer">'
              f'OpenAlex</a> (CC0) e <a href="https://bdtd.ibict.br" target="_blank" rel="noopener noreferrer">BDTD/IBICT</a>'
              + (" e, como fontes extras, Oasisbr/IBICT, Europe PMC, DOAJ e Zenodo" if pesquisa.get("fontes_extras") else "")
@@ -4596,7 +5202,9 @@ def salvar_dados_pesquisa(sessao):
         "n_vistos": int(sessao.get("n_vistos") or 0),
         "rodada": int(sessao.get("rodada_mais") or 0),
         "origem": sessao.get("origem") or Path(sessao["pasta"]).name,
+        "fila": [limpar_item_fila(x) for x in (sessao.get("fila") or [])][:MAXIMO_FILA],
     }
+    dados["fila"] = [x for x in dados["fila"] if x]
     try:
         (Path(sessao["pasta"]) / ARQUIVO_DADOS).write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
         return True
@@ -4643,7 +5251,9 @@ def conferir_dados_pesquisa(bruto, nome_pasta):
     return {"pesquisa": pesquisa, "consultas": consultas(bruto.get("consultas"), 60),
             "consultas_anteriores": consultas(bruto.get("consultas_anteriores"), 300),
             "vistos": vistos, "n_vistos": max(0, n_vistos), "rodada": max(0, rodada),
-            "origem": str(bruto.get("origem") or nome_pasta)[:200], "pasta": nome_pasta}
+            "origem": str(bruto.get("origem") or nome_pasta)[:200], "pasta": nome_pasta,
+            "fila": [x for x in (limpar_item_fila(i) for i in (bruto.get("fila") or [])[:MAXIMO_FILA]
+                                 if isinstance(bruto.get("fila"), list)) if x]}
 
 
 def carregar_dados_pesquisa(nome_pasta, base=None):
@@ -4672,27 +5282,61 @@ def dados_da_sessao(sessao):
             "consultas_anteriores": list(sessao.get("consultas_anteriores") or []),
             "vistos": set(sessao.get("vistos") or ()), "n_vistos": int(sessao.get("n_vistos") or 0),
             "rodada": int(sessao.get("rodada_mais") or 0), "origem": sessao.get("origem") or sessao["pasta"].name,
-            "pasta": sessao["pasta"].name}
+            "pasta": sessao["pasta"].name, "fila": list(sessao.get("fila") or [])}
+
+
+def nota_fila(estat, avisos):
+    """Aviso do relatório sobre a cota por assunto e a fila de espera."""
+    fila = estat.get("fila") or []
+    if not fila:
+        return
+    texto = (f"{len(fila)} trabalho(s) encontrados não couberam nas vagas desta vez e ficaram na FILA DE ESPERA: "
+             "eles entram primeiro no próximo \"Buscar mais\", sem precisar buscar de novo.")
+    if estat.get("fora_da_cota"):
+        texto += (" Parte deles ficou de fora por causa da cota por assunto, que impede que um só assunto (o que "
+                  "tem mais publicações) ocupe quase todas as vagas.")
+    avisos.append(texto)
 
 
 def avaliar_e_salvar(cliente, pesquisa, consultas, candidatos, registro, avisos, contador, andamento, sessao_http,
-                     extras, anterior=None):
+                     extras, anterior=None, fila=None):
     """Avaliação, leitura (se pedida), relatório e pesquisa.json. anterior: dados da pesquisa de origem
     (só no "Buscar mais")."""
+    andamento.passo(f"{len(candidatos)} trabalhos diferentes para avaliar.")
     andamento.info(f"{len(candidatos)} trabalhos diferentes serão avaliados.")
     for i, c in enumerate(candidatos, 1):
         c["uid"] = f"t{i}"  # identificador fixo: serve para marcar "isto não tem nada a ver" depois
+    andamento.parcial()["candidatos"] = candidatos
 
-    avaliados = avaliar_candidatos(cliente, candidatos, pesquisa, contador, andamento, avisos)
-    if pesquisa.get("leitura"):
-        avaliados = ler_melhores(cliente, avaliados, pesquisa, contador, andamento, avisos, sessao_http)
+    def marcar_antes_do_ajuste(_texto):
+        marcados = 0
+        for c in candidatos:
+            if c.get("nota") is not None and not c.get("nota_antes_ajuste"):
+                c["nota_antes_ajuste"] = True
+                marcados += 1
+        if marcados:
+            andamento.passo(f"{marcados} trabalho(s) já tinham nota: ficam com a nota antiga e uma etiqueta vermelha.")
+
+    andamento.ajustadores().append(marcar_antes_do_ajuste)
+    try:
+        avaliados = avaliar_candidatos(cliente, candidatos, pesquisa, contador, andamento, avisos)
+        if pesquisa.get("leitura"):
+            avaliados = ler_melhores(cliente, avaliados, pesquisa, contador, andamento, avisos, sessao_http)
+    finally:
+        andamento.ajustadores().remove(marcar_antes_do_ajuste)
+    antes = sum(1 for c in avaliados if c.get("nota_antes_ajuste"))
+    if antes:
+        avisos.append(f"{antes} trabalho(s) receberam a nota ANTES do ajuste que você fez na pausa. Eles têm a "
+                      "etiqueta vermelha \"Nota dada antes do ajuste\". Para reavaliar todos com o ajuste, use "
+                      "\"Algum resultado não tem nada a ver?\" na tela final (não faz buscas novas).")
 
     andamento.etapa("relatorio", "Montando o relatório", 1)
     pasta = criar_pasta_execucao(pesquisa)
     agora = datetime.datetime.now()
     rodada_mais = (anterior["rodada"] + 1) if anterior else 0
+    andamento.passo("Montando o relatório.")
     info = {"data": agora.strftime("%d/%m/%Y %H:%M"), "custo": "aprox. " + formatar_dolar(contador.custo()),
-            "fontes_extras": extras}
+            "fontes_extras": extras, "passos": list(andamento.passos())}
     if rodada_mais:
         info["rotulo"] = f"mais trabalhos sobre o mesmo tema (busca a mais nº {rodada_mais})"
     retratados = sum(1 for c in avaliados if c.get("retratado"))
@@ -4709,18 +5353,90 @@ def avaliar_e_salvar(cliente, pesquisa, consultas, candidatos, registro, avisos,
               "n_vistos": (anterior["n_vistos"] if anterior else 0) + len(avaliados),
               "origem": anterior["origem"] if anterior else Path(pasta).name,
               "consultas_anteriores": ((anterior["consultas"] + anterior["consultas_anteriores"]) if anterior else []),
-              "info_rotulo": info.get("rotulo", "")}
+              "info_rotulo": info.get("rotulo", ""), "passos": list(andamento.passos()),
+              "fila": [x for x in (fila or []) if not any(k in vistos for k in chaves_do_trabalho(x))][:MAXIMO_FILA]}
     sessao["pode_buscar_mais"] = salvar_dados_pesquisa(sessao)
     andamento.avancar("Relatório salvo.")
     return sessao
+
+
+def preparar_pausa(cliente, pesquisa, contador, andamento):
+    """O que a pausa precisa: o ajuste entra na pesquisa (vale para as notas daqui em diante) e nas buscas que
+    ainda faltam; o que já foi feito fica guardado para o relatório de descarte."""
+    parcial = andamento.parcial()
+    parcial.update(pesquisa=pesquisa, contador=contador, passos=andamento.passos())
+
+    def ajuste_base(texto):
+        pesquisa.setdefault("refinamentos", []).append(texto)
+        andamento.ajustes_para_buscas().append(texto)
+
+    andamento.ajustadores().insert(0, ajuste_base)
+    andamento.revisor_buscas = lambda ajuste, textos: revisar_buscas(cliente, pesquisa, ajuste, textos, contador)
+
+
+MARCA_DESCARTE = "DESCARTE.txt"
+
+
+def salvar_descarte(parcial):
+    """Pesquisa parada no meio ("Voltar ao início" na pausa): salva o que já foi feito, avisando que está
+    incompleto. Devolve o caminho do relatório, ou None se ainda não havia nada para mostrar."""
+    pesquisa = parcial.get("pesquisa")
+    if not pesquisa:
+        return None
+    candidatos = parcial.get("candidatos")
+    if candidatos is None:
+        resultados = [r for grupo in parcial.get("resultados") or [] for r in grupo]
+        candidatos = juntar_da_pesquisa(resultados, pesquisa, parcial.get("ignorar")) if resultados else []
+    consultas = parcial.get("consultas") or []
+    if not candidatos and not consultas:
+        return None
+    avaliados = []
+    for i, c in enumerate(candidatos, 1):
+        c = dict(c)
+        c.setdefault("uid", f"t{i}")
+        c.setdefault("nota", None)
+        c.setdefault("assuntos_atendidos", [])
+        c.setdefault("motivo", "")
+        c.setdefault("aviso", "")
+        if c["nota"] is None and not c["motivo"]:
+            c["motivo"] = "A pesquisa foi parada antes de este trabalho ser avaliado."
+        avaliados.append(c)
+    avaliados = ordenar(avaliados, pesquisa)
+    com_nota = sum(1 for c in avaliados if c.get("nota") is not None)
+    registro = parcial.get("registro") or []
+    if registro and isinstance(registro[0], list):
+        registro = [r for grupo in registro for r in grupo]
+    aviso = (f"RELATÓRIO DE DESCARTE: esta pesquisa foi parada antes do fim, então está INCOMPLETA. "
+             f"{len(avaliados)} trabalho(s) tinham sido encontrados e {com_nota} já tinham nota. Os que estão sem "
+             "nota não foram avaliados. Se não precisar dele, pode apagar esta pasta.")
+    contador = parcial.get("contador")
+    agora = datetime.datetime.now()
+    info = {"data": agora.strftime("%d/%m/%Y %H:%M"), "rotulo": "relatório de descarte (incompleto)",
+            "custo": ("aprox. " + formatar_dolar(contador.custo())) if contador else "",
+            "fontes_extras": parcial.get("extras") or [],
+            "passos": list(parcial.get("passos") or []) + ["Pesquisa parada pela pessoa: relatório de descarte."]}
+    pasta = criar_pasta_execucao(pesquisa)
+    caminho = salvar_relatorio(pasta, "relatorio.html",
+                               gerar_html(pesquisa, avaliados, registro, [aviso] + list(parcial.get("avisos") or []),
+                                          info))
+    salvar_dados_pesquisa({"pesquisa": pesquisa, "consultas": consultas, "pasta": Path(pasta),
+                           "origem": Path(pasta).name})  # guarda o formulário ("Usar este formulário")
+    (Path(pasta) / MARCA_DESCARTE).write_text(
+        "Relatório de descarte: a pesquisa foi parada antes do fim. Pode apagar esta pasta se não precisar.\n",
+        encoding="utf-8")
+    return caminho
 
 
 def executar_pesquisa(cliente, pesquisa, andamento=None, sessao_http=None):
     """Consultas -> buscas -> avaliação -> relatório. Devolve os dados da sessão (para o ajuste)."""
     andamento = andamento or Andamento()
     contador = Contador()
+    preparar_pausa(cliente, pesquisa, contador, andamento)
     andamento.etapa("consultas", "Criando as buscas com a IA", 1)
     consultas = gerar_consultas(cliente, pesquisa, contador)
+    andamento.parcial()["consultas"] = consultas
+    for c in consultas:
+        andamento.passo(f'Busca criada: "{c["texto"]}"')
     andamento.avancar(f"{len(consultas)} buscas criadas.")
     avisos_palavras = []
     sugerir_palavras_chave(cliente, pesquisa, contador, andamento, avisos_palavras)
@@ -4729,6 +5445,7 @@ def executar_pesquisa(cliente, pesquisa, andamento=None, sessao_http=None):
     candidatos, registro, avisos = buscar_tudo(consultas, pesquisa, sessao_http, andamento=andamento,
                                                estatisticas=estat)
     avisos = avisos_palavras + list(avisos)
+    andamento.parcial().update(registro=registro, avisos=avisos, extras=estat.get("extras") or [])
     for a in avisos:
         andamento.aviso(a)
     if not candidatos:
@@ -4736,20 +5453,35 @@ def executar_pesquisa(cliente, pesquisa, andamento=None, sessao_http=None):
             "As buscas não encontraram nenhum trabalho. Tente descrever os assuntos de outra forma, "
             "diminuir o ano mínimo ou desmarcar \"Apenas trabalhos em português\"."
         )
+    nota_fila(estat, avisos)
     return avaliar_e_salvar(cliente, pesquisa, consultas, candidatos, registro, avisos, contador, andamento,
-                            sessao_http, estat.get("extras") or [])
+                            sessao_http, estat.get("extras") or [], fila=estat.get("fila") or [])
 
 
-def buscar_mais(cliente, dados, andamento=None, sessao_http=None, espera_inicial=2.0):
+def buscar_mais(cliente, dados, andamento=None, sessao_http=None, espera_inicial=2.0, ajuste=""):
     """Repete a pesquisa com o mesmo formulário, pulando TODOS os trabalhos que já apareceram nos relatórios
-    anteriores deste tema. Gera um relatório novo, numa pasta nova (os anteriores continuam salvos)."""
+    anteriores deste tema. Gera um relatório novo, numa pasta nova (os anteriores continuam salvos).
+    ajuste: o que a pessoa escreveu na caixa de ajuste (vale para as buscas novas e para as notas).
+    A fila de espera da busca anterior entra primeiro."""
     andamento = andamento or Andamento()
     contador = Contador()
     pesquisa = dados["pesquisa"]
+    ajuste = _frase(ajuste, 500)
+    if ajuste:
+        pesquisa.setdefault("refinamentos", []).append(ajuste)
+        andamento.passo(f'Ajuste desta busca: "{ajuste}"')
+    fila = list(dados.get("fila") or [])
+    if fila:
+        andamento.passo(f"{len(fila)} trabalho(s) na fila de espera da busca anterior.")
     config = PERFIS[pesquisa["perfil"]]
     antigas = list(dados["consultas"]) + list(dados["consultas_anteriores"])
+    preparar_pausa(cliente, pesquisa, contador, andamento)
+    andamento.parcial()["ignorar"] = dados["vistos"]
     andamento.etapa("consultas", "Criando buscas novas com a IA", 1)
     consultas = gerar_consultas(cliente, pesquisa, contador, evitar=[c["texto"] for c in antigas])
+    andamento.parcial()["consultas"] = consultas
+    for c in consultas:
+        andamento.passo(f'Busca nova criada: "{c["texto"]}"')
     andamento.avancar(f"{len(consultas)} buscas novas criadas." if consultas else
                       "A IA não achou buscas diferentes das anteriores; o programa vai procurar mais fundo.")
     avisos_iniciais = []
@@ -4757,29 +5489,34 @@ def buscar_mais(cliente, dados, andamento=None, sessao_http=None, espera_inicial
         sugerir_palavras_chave(cliente, pesquisa, contador, andamento, avisos_iniciais)
 
     estado = novo_estado_buscas()
-    resultados, registro, avisos = [], [], []
+    resultados, registro, avisos, assuntos = [], [], [], []
     if consultas:
-        r, reg, av = fazer_buscas(planejar_buscas(consultas, pesquisa), pesquisa, sessao_http, espera_inicial,
+        plano = planejar_buscas(consultas, pesquisa)
+        r, reg, av = fazer_buscas(plano, pesquisa, sessao_http, espera_inicial,
                                   andamento, estado, "Buscando trabalhos que ainda não apareceram")
         resultados += r
         registro += reg
         avisos += av
+        assuntos += assuntos_do_plano(plano)
     estat = {}
-    candidatos = juntar_da_pesquisa(resultados, pesquisa, dados["vistos"], estat)
+    candidatos = juntar_da_pesquisa(resultados, pesquisa, dados["vistos"], estat, assuntos=assuntos, fila=fila)
     fundo = False
     if len(candidatos) < POUCOS_NOVOS:
         base_fundo = list(dados["consultas"]) or antigas[: config["consultas"]]
         if base_fundo:
             fundo = True
             sem_extras = dict(pesquisa, fontes_extras=False)  # a passada funda usa só a OpenAlex e a BDTD
-            r, reg, av = fazer_buscas(planejar_buscas(base_fundo, sem_extras), pesquisa, sessao_http,
+            plano_fundo = planejar_buscas(base_fundo, sem_extras)
+            r, reg, av = fazer_buscas(plano_fundo, pesquisa, sessao_http,
                                       espera_inicial, andamento, estado, "Procurando mais fundo com as buscas antigas",
                                       pagina=2)
             resultados += r
             registro += reg
             avisos += av
+            assuntos += assuntos_do_plano(plano_fundo)
             estat = {}
-            candidatos = juntar_da_pesquisa(resultados, pesquisa, dados["vistos"], estat)
+            candidatos = juntar_da_pesquisa(resultados, pesquisa, dados["vistos"], estat, assuntos=assuntos,
+                                            fila=fila)
     if registro:
         conferir_buscas(registro, avisos, estado)
     if not candidatos:
@@ -4790,6 +5527,11 @@ def buscar_mais(cliente, dados, andamento=None, sessao_http=None, espera_inicial
     notas = [f"Esta é a busca a mais nº {rodada} sobre o mesmo tema. Os {dados['n_vistos']} trabalhos que já tinham "
              "aparecido nos relatórios anteriores foram pulados, até os de nota baixa: aqui só há trabalhos novos. "
              "Os relatórios anteriores continuam salvos."]
+    if ajuste:
+        notas.append(f"Ajuste usado nesta busca (nas buscas novas e nas notas): \"{ajuste}\".")
+    if estat.get("vindos_da_fila"):
+        notas.append(f"{estat['vindos_da_fila']} trabalho(s) vieram da fila de espera da busca anterior (não "
+                     "precisaram ser buscados de novo).")
     if fundo:
         notas.append("Como as buscas novas trouxeram poucos trabalhos inéditos, o programa também procurou mais "
                      "fundo nos resultados das buscas antigas.")
@@ -4801,8 +5543,10 @@ def buscar_mais(cliente, dados, andamento=None, sessao_http=None, espera_inicial
     for a in avisos:
         andamento.aviso(a)
     extras = resumo_fontes_extras(estado, candidatos)
+    nota_fila(estat, avisos)
+    andamento.parcial().update(registro=registro, avisos=avisos, extras=extras)
     return avaliar_e_salvar(cliente, pesquisa, consultas, candidatos, registro, avisos, contador, andamento,
-                            sessao_http, extras, anterior=dados)
+                            sessao_http, extras, anterior=dados, fila=estat.get("fila") or [])
 
 
 def texto_dos_marcados(marcados):
@@ -4825,35 +5569,44 @@ def refinar_pesquisa(cliente, sessao, pedido, andamento=None, marcados=None):
     novos = [c for c in copias if c.get("uid") in quer and not c.get("marcado_irrelevante")]
     if not novos and not (pedido or "").strip():
         raise ErroAmigavel("Marque algum trabalho ou escreva o que você quer ajustar.")
-    adicionados = 0
+    antes = len(pesquisa["refinamentos"])
     if novos:
         pesquisa["refinamentos"].append(texto_dos_marcados(novos))
-        adicionados += 1
         for c in novos:
             c["marcado_irrelevante"] = True
     if (pedido or "").strip():
         pesquisa["refinamentos"].append(pedido.strip())
-        adicionados += 1
     avisos_novos = []
+
+    def ajuste_na_pausa(texto):
+        pesquisa["refinamentos"].append(texto)
+        for c in copias:
+            if c.get("nota") is not None:
+                c["nota_antes_ajuste"] = True
+
+    andamento.ajustadores().append(ajuste_na_pausa)
     try:
         avaliados = avaliar_candidatos(cliente, copias, pesquisa, sessao["contador"], andamento, avisos_novos)
     except BaseException:
-        for _ in range(adicionados):
-            pesquisa["refinamentos"].pop()
+        del pesquisa["refinamentos"][antes:]
         raise
+    finally:
+        andamento.ajustadores().remove(ajuste_na_pausa)
     rodada = sessao["rodada"] + 1
     andamento.etapa("relatorio", "Montando o novo relatório", 1)
     agora = datetime.datetime.now()
     rotulo = f"ajuste {rodada}"
     if sessao.get("info_rotulo"):
         rotulo = sessao["info_rotulo"] + " · " + rotulo
+    passos = list(sessao.get("passos") or []) + [f"—— {rotulo}: reavaliação dos mesmos trabalhos ——"]
+    passos += list(andamento.passos())
     info = {"data": agora.strftime("%d/%m/%Y %H:%M"), "rotulo": rotulo,
             "custo": "aprox. " + formatar_dolar(sessao["contador"].custo()) + " (acumulado)",
-            "fontes_extras": sessao.get("fontes_extras") or []}
+            "fontes_extras": sessao.get("fontes_extras") or [], "passos": passos}
     caminho = salvar_relatorio(sessao["pasta"], f"relatorio_refino_{rodada}.html",
                                gerar_html(pesquisa, avaliados, sessao["registro"],
                                           sessao["avisos"] + avisos_novos, info))
-    sessao.update(avaliados=avaliados, rodada=rodada, caminho=Path(caminho))
+    sessao.update(avaliados=avaliados, rodada=rodada, caminho=Path(caminho), passos=passos)
     if "vistos" in sessao:  # o "Buscar mais" passa a levar em conta os ajustes pedidos
         sessao["pode_buscar_mais"] = salvar_dados_pesquisa(sessao)
     andamento.avancar("Relatório salvo.")
@@ -5015,8 +5768,11 @@ def listar_relatorios(base=None, limite=12):
                 rodada = bruto.get("rodada") if mais and isinstance(bruto.get("rodada"), int) else 0
         except (OSError, ValueError):
             mais = False
+        descarte = (p / MARCA_DESCARTE).is_file()
+        formulario = (p / ARQUIVO_DADOS).is_file()
         itens.append({"pasta": p.name, "url": url_relatorio(p.name, escolhido), "data": data,
-                      "perfil": perfil, "tema": tema, "mais": bool(mais), "rodada_mais": max(0, rodada)})
+                      "perfil": perfil, "tema": tema, "mais": bool(mais) and not descarte,
+                      "rodada_mais": max(0, rodada), "descarte": descarte, "formulario": formulario})
         if len(itens) >= limite:
             break
     return itens
@@ -5058,7 +5814,9 @@ def resumo_sessao(sessao):
         "leitura": usou_leitura,
         "grupos": grupos,
         "destaques": [{"titulo": c.get("titulo_pt") or c["titulo"], "nota": c["nota"], "ano": c.get("ano"),
-                       "leitura": c.get("leitura")} for c in bons[:5]],
+                       "leitura": c.get("leitura"),
+                       "so_titulo": sem_resumo(c) and c.get("leitura") not in ("completo", "parcial")}
+                      for c in bons[:5]],
         "para_marcar": [{"uid": c["uid"], "titulo": c.get("titulo_pt") or c["titulo"], "nota": c["nota"],
                          "ano": c.get("ano"), "leitura": c.get("leitura")}
                         for c in bons[:25] if c.get("uid")],
@@ -5227,6 +5985,32 @@ Preencha o formulário de pesquisa para ele, em português do Brasil, com palavr
 Responda SOMENTE com este JSON:
 {{"descricao": "...", "assuntos": ["..."], "exclusoes": ["..."], "sugestoes_exclusao": ["..."], "idioma_regiao": {{"prioridade_brasil": false, "apenas_portugues": false, "motivo": "..."}}}}"""
     return processar_preenchimento(_chamar_ajuda(cliente, mensagem, contador))
+
+
+def ajuda_assuntos(cliente, descricao, assuntos, perfil, contador=None):
+    """Sugere assuntos para estudar dentro do tema (a pessoa marca os que quiser e eles entram no campo 3)."""
+    descricao = _frase(descricao, 3000)
+    lista = _linhas(assuntos, maximo_itens=MAXIMO_ASSUNTOS)
+    if not descricao:
+        raise ErroAmigavel("Escreva primeiro o tema no campo 2 para eu sugerir assuntos.")
+    texto_assuntos = "\n".join(f"- {a[:300]}" for a in lista) or "(nenhum ainda)"
+    mensagem = f"""Pesquisa do estudante ({USO_POR_PERFIL.get(perfil, USO_POR_PERFIL["tcc"])}):
+Descrição do tema: {descricao}
+Assuntos que ele já escreveu:
+{texto_assuntos}
+
+Sugira de 6 a 10 assuntos que ele provavelmente precisa estudar dentro desse tema e que ainda NÃO estão na lista acima (nem com outras palavras). Inclua partes que estudantes costumam esquecer (contexto, causas, consequências, métodos, leis ou políticas, quando fizer sentido para o tema). Cada assunto deve falar de UMA coisa só, ser específico o bastante para virar busca em bases acadêmicas e caber numa frase curta em português do Brasil. Não invente títulos de trabalhos nem nomes de autores.
+Exemplo para um estudo sobre convivência com serpentes em cidades: "por que serpentes entram em áreas urbanas na seca", "resgate e manejo de serpentes por bombeiros", "percepção de moradores sobre serpentes".
+
+Responda SOMENTE com este JSON:
+{{"sugestoes": ["...", "..."]}}"""
+    dados = _chamar_ajuda(cliente, mensagem, contador)
+    bruto = dados.get("sugestoes") if isinstance(dados, dict) else dados
+    sugestoes = _lista_unica(bruto, 160, 10, excluir=lista)
+    if not sugestoes:
+        raise ErroAmigavel("A IA não encontrou sugestões desta vez. Tente de novo ou escreva mais sobre o tema "
+                           "no campo 2.")
+    return sugestoes
 
 
 def ajuda_exclusoes(cliente, descricao, assuntos, perfil, contador=None):
@@ -5417,20 +6201,61 @@ def montar_palavras_chave(palavras, ano_minimo=0):
 class AndamentoWeb(Andamento):
     """Guarda o progresso para a tela consultar (barra de progresso)."""
 
+    ESPERA_PAUSA = 0.2  # de quanto em quanto tempo a pausa confere se a pessoa mandou retomar
+
     def __init__(self, trava, trabalho):
         self.trava = trava
         self.trabalho = trabalho
         self.pode_parar = True  # deixa de valer quando o relatório começa a ser gravado
+        self._passos = trabalho.setdefault("passos", [])  # a tela lê a mesma lista
+
+    def passo(self, texto):
+        with self.trava:
+            Andamento.passo(self, texto)
+
+    def _ponto_seguro(self):
+        """Pausa e descarte acontecem só aqui, entre um passo e outro (nunca no meio de uma busca ou de uma
+        chamada à IA). Chamado SEM a trava, para a tela continuar respondendo durante a pausa."""
+        ajuste = None
+        pausou = False
+        while True:
+            with self.trava:
+                t = self.trabalho
+                if not self.pode_parar:
+                    return
+                if t.get("descartar"):
+                    t["pausado"] = False
+                    raise ErroDescartado("Pesquisa parada.")
+                if not t.get("pedido_pausa"):
+                    if not pausou:
+                        return
+                    t["pausado"] = False
+                    ajuste = (t.pop("ajuste_pendente", "") or "").strip()
+                    break
+                if not t.get("pausado"):
+                    t["pausado"] = True
+                    t["mensagem"] = "Pesquisa pausada. Nada está sendo gasto agora."
+                    pausou = True
+                    Andamento.passo(self, "Pesquisa pausada.")
+                pausou = True
+            time.sleep(self.ESPERA_PAUSA)
+        if ajuste:
+            self.aplicar_ajuste(ajuste)
+        self.passo("Pesquisa retomada.")
+        with self.trava:
+            self.trabalho["mensagem"] = "Continuando..."
 
     def _conferir_parada(self):
-        """Chamado com a trava pega. Se a pessoa pediu para interromper, para aqui (ponto seguro)."""
-        if self.pode_parar and self.trabalho.get("interromper"):
-            raise ErroInterrompido("Pesquisa interrompida. Nada foi salvo.")
+        """Compatibilidade: o descarte pedido é conferido também com a trava pega."""
+        if self.pode_parar and self.trabalho.get("descartar"):
+            raise ErroDescartado("Pesquisa parada.")
 
     def _atual(self):
         return next((e for e in self.trabalho["etapas"] if e["estado"] == "atual"), None)
 
     def etapa(self, codigo, titulo, total=0):
+        if codigo != "relatorio":
+            self._ponto_seguro()
         with self.trava:
             self._conferir_parada()
             if codigo == "relatorio":
@@ -5446,11 +6271,13 @@ class AndamentoWeb(Andamento):
             self.trabalho["mensagem"] = titulo + "..."
 
     def info(self, texto):
+        self._ponto_seguro()
         with self.trava:
             self._conferir_parada()
             self.trabalho["mensagem"] = texto
 
     def avancar(self, texto=""):
+        self._ponto_seguro()
         with self.trava:
             self._conferir_parada()
             atual = self._atual()
@@ -5487,9 +6314,32 @@ class AplicativoWeb:
         self.relogio = time.monotonic  # os testes trocam por um relógio falso
         self.ultimo_sinal = self.relogio()
         self.ultima_conferencia = self.ultimo_sinal
+        self.chave_conferida = threading.Event()  # fica "aberto" enquanto a chave guardada está sendo conferida
+        self.chave_conferida.set()
+
+    def conferir_chave_em_segundo_plano(self, prazo=40):
+        """Confere a chave guardada sem segurar a abertura da página. Se ela não funcionar, a tela pede outra."""
+        chave = self.chave
+        self.chave_conferida.clear()
+
+        def conferir():
+            try:
+                verificar_chave(anthropic.Anthropic(api_key=chave, max_retries=1, timeout=30.0))
+            except ErroChaveInvalida as erro:
+                with self.trava:
+                    if self.chave == chave:  # a pessoa pode ter colado outra chave nesse meio tempo
+                        self.chave = None
+                        self.aviso_chave = "A chave guardada neste computador não funcionou. " + str(erro)
+            except Exception as erro:  # sem internet etc.: usa a chave mesmo assim (como antes)
+                registrar_detalhe(f"Chave não conferida na abertura: {type(erro).__name__}")
+            finally:
+                self.chave_conferida.set()
+
+        threading.Thread(target=conferir, daemon=True).start()
 
     # ---- utilidades ----
     def _cliente(self):
+        self.chave_conferida.wait(45)  # se a chave ainda está sendo conferida, espera o resultado
         if not self.chave:
             raise ErroChaveInvalida("Confira a chave da IA antes de começar.")
         return criar_cliente(self.chave)
@@ -5517,11 +6367,18 @@ class AplicativoWeb:
             agora = self.relogio()
             salto = agora - self.ultima_conferencia
             self.ultima_conferencia = agora
-            if self._ocupado() or salto > 3 * intervalo:
+            pausada = bool(self.trabalho and self.trabalho.get("rodando") and self.trabalho.get("pausado"))
+            if (self._ocupado() and not pausada) or salto > 3 * intervalo:
                 # pesquisa em andamento, ou o computador dormiu: a contagem recomeça agora
                 self.ultimo_sinal = agora
                 return False
-            return agora - self.ultimo_sinal >= limite
+            if agora - self.ultimo_sinal < limite:
+                return False
+            if pausada:
+                # pesquisa pausada e página fechada há muito tempo: salva o descarte e desliga na próxima conferência
+                self.trabalho["descartar"] = True
+                return False
+            return not self._ocupado()
 
     def _iniciar_trabalho(self, tipo, tarefa, pesquisa=None):
         with self.trava:
@@ -5534,6 +6391,7 @@ class AplicativoWeb:
                            for c, t in etapas_do_trabalho(tipo, pesquisa)],
                 "mensagem": "Começando...", "avisos": [], "erro": None, "precisa_chave": False,
                 "resultado": None, "interromper": False, "interrompido": False,
+                "pedido_pausa": False, "pausado": False, "descartar": False, "descartado": False, "passos": [],
             }
             self.trabalho = trabalho
             copia = self._copia(trabalho)
@@ -5549,10 +6407,25 @@ class AplicativoWeb:
                 for e in trabalho["etapas"]:
                     e["estado"] = "feito"
                 trabalho["mensagem"] = "Pronto!"
-        except ErroInterrompido as erro:
+        except ErroInterrompido:
+            caminho = None
+            if trabalho.get("tipo") != "refino":
+                try:
+                    caminho = salvar_descarte(andamento.parcial())
+                except Exception as erro_descarte:  # o descarte nunca pode derrubar o programa
+                    registrar_detalhe(f"Relatório de descarte não salvo: {type(erro_descarte).__name__}")
+            if caminho:
+                msg = ("Pesquisa parada. O que já tinha sido feito foi salvo como RELATÓRIO DE DESCARTE (incompleto): "
+                       "ele aparece em \"Pesquisas anteriores\", no fim desta página. Se não precisar, apague a pasta.")
+            elif trabalho.get("tipo") == "refino":
+                msg = "Ajuste cancelado. O relatório anterior continua como estava."
+            else:
+                msg = "Pesquisa parada antes de encontrar trabalhos. Nada foi salvo."
             with self.trava:
-                trabalho["erro"] = str(erro)
+                trabalho["erro"] = msg
                 trabalho["interrompido"] = True
+                trabalho["descartado"] = bool(caminho)
+                trabalho["pausado"] = False
         except ErroAmigavel as erro:
             with self.trava:
                 trabalho["erro"] = str(erro)
@@ -5580,6 +6453,7 @@ class AplicativoWeb:
                 "ano_atual": datetime.date.today().year,
                 "maximo_assuntos": MAXIMO_ASSUNTOS,
                 "chave": bool(self.chave),
+                "conferindo_chave": not self.chave_conferida.is_set(),
                 "chave_salva": bool(ler_chave_windows()),
                 "pode_lembrar": os.name == "nt",
                 "aviso_chave": self.aviso_chave,
@@ -5699,17 +6573,31 @@ class AplicativoWeb:
         linhas = [f"O programa repete a pesquisa \"{tema}\" com o mesmo formulário, cria buscas novas, pula os "
                   f"{d['n_vistos']} trabalhos que já apareceram (até os de nota baixa) e monta um relatório novo. "
                   "Os relatórios anteriores continuam salvos."]
+        if d.get("fila"):
+            linhas.append(f"{len(d['fila'])} trabalho(s) que ficaram na fila de espera da busca anterior entram "
+                          "primeiro, sem precisar buscar de novo.")
         linhas += linhas_estimativa(estimar(d["pesquisa"], mais=True))
         return {"ok": True, "linhas": linhas, "pasta": d["pasta"]}
 
+    def api_formulario_anterior(self, dados):
+        """Devolve o formulário de uma pesquisa anterior, para a pessoa mudar o que quiser e pesquisar de novo."""
+        p = self._dados_mais(dados)["pesquisa"]
+        ano = p.get("ano_minimo") or 0
+        return {"ok": True, "formulario": {
+            "perfil": p["perfil"], "descricao": p["descricao"], "assuntos": list(p["assuntos"]),
+            "exclusoes": list(p["exclusoes"]), "ano": ano or "", "sem_limite": not ano,
+            "prioridade_brasil": bool(p.get("prioridade_brasil")), "apenas_portugues": bool(p.get("apenas_portugues")),
+            "fontes_extras": bool(p.get("fontes_extras")), "leitura": bool(p.get("leitura"))}}
+
     def api_buscar_mais(self, dados):
         d = self._dados_mais(dados)
+        ajuste = _frase(dados.get("ajuste"), 500)
         cliente = self._cliente()
         with self.trava:
             self.ultima_pesquisa = self._copia(d["pesquisa"])
 
         def tarefa(andamento):
-            sessao = buscar_mais(cliente, d, andamento, self.sessao_http)
+            sessao = buscar_mais(cliente, d, andamento, self.sessao_http, ajuste=ajuste)
             resultado = resumo_sessao(sessao)
             with self.trava:
                 self.sessao = sessao
@@ -5740,6 +6628,11 @@ class AplicativoWeb:
         resultado = self._ajuda(ajuda_preencher, dados.get("ideia"), self._perfil_ajuda(dados),
                                 dados.get("respostas"))
         return dict(resultado, ok=True)
+
+    def api_ajuda_assuntos(self, dados):
+        sugestoes = self._ajuda(ajuda_assuntos, dados.get("descricao"), dados.get("assuntos"),
+                                self._perfil_ajuda(dados))
+        return {"ok": True, "sugestoes": sugestoes}
 
     def api_ajuda_exclusoes(self, dados):
         sugestoes = self._ajuda(ajuda_exclusoes, dados.get("descricao"), dados.get("assuntos"),
@@ -5778,14 +6671,48 @@ class AplicativoWeb:
             raise ErroAmigavel(f"Não consegui abrir a pasta sozinho. Ela fica em: {alvo}")
         return {"ok": True}
 
-    def api_interromper(self, _dados=None):
+    def api_pausar(self, _dados=None):
         with self.trava:
             if not self._ocupado():
                 return {"ok": False, "erro": "Não há nenhuma pesquisa em andamento."}
-            self.trabalho["interromper"] = True
+            self.trabalho["pedido_pausa"] = True
         return {"ok": True}
 
+    def api_retomar(self, dados):
+        ajuste = _frase((dados or {}).get("ajuste"), 500)
+        with self.trava:
+            t = self.trabalho
+            if not self._ocupado() or not (t.get("pedido_pausa") or t.get("pausado")):
+                return {"ok": False, "erro": "A pesquisa não está pausada."}
+            t["ajuste_pendente"] = ajuste
+            t["pedido_pausa"] = False
+        return {"ok": True}
+
+    def api_descartar(self, _dados=None):
+        """'Voltar ao início' durante a pausa: para a pesquisa e salva o relatório de descarte."""
+        with self.trava:
+            if not self._ocupado():
+                return {"ok": False, "erro": "Não há nenhuma pesquisa em andamento."}
+            self.trabalho["descartar"] = True
+        return {"ok": True}
+
+    def api_interromper(self, _dados=None):
+        """Nome antigo (versão 5.1): agora para a pesquisa e salva o relatório de descarte."""
+        return self.api_descartar(_dados)
+
     def api_encerrar(self, _dados=None):
+        with self.trava:
+            t = self.trabalho
+            pausada = bool(t and t.get("rodando") and t.get("pausado"))
+            if pausada:
+                t["descartar"] = True  # pesquisa pausada: guarda o que já foi feito antes de desligar
+        if pausada:
+            limite = time.monotonic() + 8
+            while time.monotonic() < limite:
+                with self.trava:
+                    if not t.get("rodando"):
+                        break
+                time.sleep(0.1)
         return {"ok": True}
 
     def arquivo_relatorio(self, pasta, arquivo):
@@ -5812,13 +6739,18 @@ ROTAS_POST = {
     "/api/estimar_refino": "api_estimar_refino",
     "/api/refinar": "api_refinar",
     "/api/estimar_mais": "api_estimar_mais",
+    "/api/formulario_anterior": "api_formulario_anterior",
     "/api/buscar_mais": "api_buscar_mais",
     "/api/ajuda_perguntas": "api_ajuda_perguntas",
     "/api/ajuda_preencher": "api_ajuda_preencher",
     "/api/ajuda_exclusoes": "api_ajuda_exclusoes",
+    "/api/ajuda_assuntos": "api_ajuda_assuntos",
     "/api/palavras_chave": "api_palavras_chave",
     "/api/abrir_pasta": "api_abrir_pasta",
     "/api/interromper": "api_interromper",
+    "/api/pausar": "api_pausar",
+    "/api/retomar": "api_retomar",
+    "/api/descartar": "api_descartar",
     "/api/encerrar": "api_encerrar",
 }
 
@@ -6085,14 +7017,20 @@ def executar_navegador():
     print("=" * 64)
     print(f"  PESQUISADOR ACADÊMICO  ·  versão {VERSAO}")
     print("=" * 64)
+    avisar_abertura("passo", "Ligando o programa...")
     existente = achar_instancia_ativa()
     if existente:
         print("\nO Pesquisador já estava aberto. Abrindo a página dele no navegador...")
+        avisar_abertura("passo", "O Pesquisador já estava aberto. Abrindo a página dele...")
         _abrir_pagina_inicial(existente, minimizar=False)
+        avisar_abertura("pronto")
         return
-    chave, origem, aviso = preparar_chave_inicial()
-    app = AplicativoWeb(chave, origem, aviso)
+    # A chave guardada é conferida DEPOIS de a página abrir (a tela avisa se ela não funcionar).
+    chave, origem = chave_salva()
+    app = AplicativoWeb(chave, origem, "")
     servidor = criar_servidor(app)
+    if chave:
+        app.conferir_chave_em_segundo_plano()
     url = f"http://127.0.0.1:{servidor.server_address[1]}/"
     print("\nO programa abriu no seu navegador.")
     print("Se a página não apareceu, copie este endereço na barra do navegador:")
@@ -6105,7 +7043,13 @@ def executar_navegador():
     print(f"O programa também se desliga sozinho depois de {MINUTOS_SEM_USO_PARA_DESLIGAR} minutos "
           "com a página fechada e nenhuma pesquisa rodando.")
     iniciar_vigia(app, servidor)
-    threading.Thread(target=_abrir_pagina_inicial, args=(url,), daemon=True).start()
+    avisar_abertura("passo", "Abrindo no navegador...")
+
+    def abrir_e_avisar():
+        _abrir_pagina_inicial(url)
+        avisar_abertura("pronto")
+
+    threading.Thread(target=abrir_e_avisar, daemon=True).start()
     try:
         servidor.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:
@@ -6177,6 +7121,12 @@ a.botao.grande{padding:12px 22px;border-radius:10px}
 .contador{font-weight:400;color:var(--suave);font-size:.85rem;margin-left:6px}
 .contador.demais{color:var(--baixa);font-weight:650}
 .discreto{font-size:.9rem}
+.caixa-passos{border:1px solid var(--borda);border-radius:10px;padding:8px 12px;margin:12px 0;background:var(--fundo)}
+.passos{max-height:220px;overflow-y:auto;margin:6px 0 0;padding-left:30px;font-size:.88rem;color:var(--suave)}
+.passos li{margin:2px 0;overflow-wrap:anywhere}
+.passos li:last-child{color:var(--texto);font-weight:600}
+.painel-pausa{border:2px solid var(--destaque);border-radius:12px;padding:12px 14px;margin:12px 0}
+.painel-pausa textarea{width:100%;margin:6px 0}
 .botao-q{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;margin-left:4px;border-radius:50%;font-weight:700;font-size:.85rem;line-height:1;vertical-align:middle;color:var(--destaque);border-color:var(--destaque)}
 .botao-q[aria-expanded=true]{background:var(--destaque);color:var(--sobre-destaque)}
 .explica-campo{display:block;background:var(--etiqueta);border-left:4px solid var(--destaque);border-radius:8px;padding:10px 12px;margin:6px 0 8px;font-size:.93rem;font-weight:400}
@@ -6210,6 +7160,7 @@ input[type=text]:focus{outline:2px solid var(--destaque);outline-offset:1px}
 .lista-extras{margin:6px 0 0;padding-left:20px}.lista-extras li{margin:3px 0}
 .lista-extras .ok{color:var(--alta)}.lista-extras .falhou{color:var(--baixa)}
 .anteriores .botao-mais{margin-left:8px;font-size:.85rem;padding:2px 10px}
+.anteriores .botao-formulario{margin-left:8px;font-size:.85rem;padding:2px 10px}
 .recomendacao{margin:4px 0 8px;padding:8px 12px;border-left:3px solid var(--destaque);background:var(--fundo);border-radius:6px}
 .chip.escolhido{background:var(--destaque);color:var(--sobre-destaque);border-color:var(--destaque);font-weight:650}
 .exemplo{display:block;color:var(--suave);font-size:.88rem;margin:0 0 6px}
@@ -6442,6 +7393,59 @@ JS_APP = r"""
       } else if (!precisaChave(r)) { msgAjuda(r.erro, true); }
     });
   }
+  function alternarAssunto(texto, ligado, cx){
+    var chave = texto.toLowerCase();
+    var linhas = linhasDe($('assuntos').value).filter(function(l){ return l.toLowerCase() !== chave; });
+    if (ligado) {
+      if (linhas.length >= info.maximo_assuntos) {
+        cx.checked = false;
+        var m = $('msg-sugestoes-assuntos');
+        m.textContent = 'O limite é de ' + info.maximo_assuntos + ' assuntos. Apague algum do campo 3 para colocar este.';
+        m.className = 'msg ruim';
+        return;
+      }
+      linhas.push(texto);
+    }
+    $('assuntos').value = linhas.join('\n');
+    atualizarContador();
+  }
+  function sincronizarSugestoesAssuntos(){
+    var linhas = linhasDe($('assuntos').value).map(function(l){ return l.toLowerCase(); });
+    document.querySelectorAll('#sugestoes-assuntos input').forEach(function(cx){
+      cx.checked = linhas.indexOf(cx.value.toLowerCase()) !== -1;
+    });
+  }
+  function mostrarSugestoesAssuntos(lista){
+    var caixa = $('sugestoes-assuntos'); limpar(caixa);
+    var vistos = {};
+    (lista || []).forEach(function(s){
+      var chave = String(s).toLowerCase();
+      if (!chave || vistos[chave]) { return; }
+      vistos[chave] = true;
+      var rot = criar('label', 'marcar');
+      var cx = document.createElement('input'); cx.type = 'checkbox'; cx.value = s;
+      cx.addEventListener('change', function(){ alternarAssunto(s, cx.checked, cx); });
+      rot.appendChild(cx); rot.appendChild(criar('span', null, s));
+      caixa.appendChild(rot);
+    });
+    sincronizarSugestoesAssuntos();
+    $('bloco-sugestoes-assuntos').hidden = !caixa.firstChild;
+  }
+  function pedirSugestoesAssuntos(){
+    var b = $('botao-sugerir-assuntos'), m = $('msg-sugestoes-assuntos');
+    if (!$('descricao').value.trim()) {
+      m.textContent = 'Escreva antes o tema no campo 2 para eu sugerir assuntos.';
+      m.className = 'msg ruim'; return;
+    }
+    erro(''); m.textContent = ''; m.className = 'msg'; travar(b, true, 'Pensando...');
+    api('POST', '/api/ajuda_assuntos', {descricao: $('descricao').value, assuntos: $('assuntos').value, perfil: perfil}).then(function(r){
+      travar(b, false);
+      if (r.ok) {
+        mostrarSugestoesAssuntos(r.sugestoes || []);
+        m.textContent = 'Pronto! Marque os assuntos que quiser: cada um entra numa linha do campo 3.';
+      } else if (!precisaChave(r)) { m.textContent = r.erro; m.className = 'msg ruim'; }
+    });
+  }
   function alternarExclusao(texto, ligado){
     var chave = texto.toLowerCase();
     var linhas = linhasDe($('exclusoes').value).filter(function(l){ return l.toLowerCase() !== chave; });
@@ -6520,7 +7524,7 @@ JS_APP = r"""
     if (!confirmarSubstituir()) { return; }
     $('descricao').value = ''; $('assuntos').value = ''; $('exclusoes').value = ''; $('ideia').value = '';
     atualizarContador(); limparErrosCampos(); mostrarSugestoes([]); mostrarPerguntas([]); msgAjuda(''); mostrarRecomendacao(null);
-    $('msg-sugestoes').textContent = '';
+    $('msg-sugestoes').textContent = ''; mostrarSugestoesAssuntos([]); $('msg-sugestoes-assuntos').textContent = '';
   }
   function pedirSugestoes(){
     var b = $('botao-sugerir'), m = $('msg-sugestoes');
@@ -6677,7 +7681,7 @@ JS_APP = r"""
     if (t.rodando) { mostrarAndamento(t); acompanhar(); return; }
     if (t.erro) {
       if (t.precisa_chave) { info.chave = false; infoChave(); telaChave(t.erro); return; }
-      if (t.interrompido && t.tipo === 'pesquisa') { tela('sec-form'); }
+      if (t.interrompido && t.tipo !== 'refino') { tela('sec-form'); recarregarAnteriores(); }
       else if ((t.tipo === 'refino' || t.tipo === 'mais') && ultimoResultado) { mostrarResultado(ultimoResultado); }
       else { tela('sec-form'); }
       erro(t.erro);
@@ -6685,11 +7689,29 @@ JS_APP = r"""
     }
     if (t.resultado) { ultimoResultado = t.resultado; mostrarResultado(t.resultado); recarregarAnteriores(); }
   }
+  var passosTrabalho = null, passosMostrados = 0, pausaAnterior = false;
+  function mostrarPassos(t){
+    var ol = $('lista-passos');
+    if (passosTrabalho !== t.id) { passosTrabalho = t.id; passosMostrados = 0; limpar(ol); }
+    var lista = t.passos || [];
+    if (lista.length < passosMostrados) { passosMostrados = 0; limpar(ol); }
+    var noFim = ol.scrollTop + ol.clientHeight >= ol.scrollHeight - 30;
+    for (var i = passosMostrados; i < lista.length; i++) { ol.appendChild(criar('li', null, lista[i])); }
+    passosMostrados = lista.length;
+    if (noFim) { ol.scrollTop = ol.scrollHeight; }
+  }
   function mostrarAndamento(t){
     if ($('sec-andamento').hidden) { tela('sec-andamento'); }
-    var bi = $('botao-interromper');
-    if (t.interromper) { bi.disabled = true; bi.textContent = 'Interrompendo... (termina o passo atual)'; }
-    else { bi.disabled = false; bi.textContent = 'Interromper pesquisa'; }
+    mostrarPassos(t);
+    var bp = $('botao-pausar'), painel = $('painel-pausa');
+    painel.hidden = !t.pausado;
+    $('acoes-andamento').hidden = !!t.pausado;
+    $('dica-andamento').hidden = !!t.pausado;
+    if (t.pausado && !pausaAnterior) { $('ajuste-pausa').value = ''; $('botao-retomar').disabled = false; $('botao-descartar').disabled = false; }
+    pausaAnterior = !!t.pausado;
+    if (t.descartar) { bp.disabled = true; bp.textContent = 'Parando e salvando o que já foi feito...'; }
+    else if (t.pedido_pausa && !t.pausado) { bp.disabled = true; bp.textContent = 'Pausando... (termina o passo atual)'; }
+    else { bp.disabled = false; bp.textContent = 'Pausar pesquisa'; }
     $('titulo-andamento').textContent = t.tipo === 'refino' ? 'Reavaliando com o seu ajuste...' :
       (t.tipo === 'mais' ? 'Buscando mais trabalhos sobre o mesmo tema...' : 'Pesquisando...');
     var ol = $('etapas'); limpar(ol);
@@ -6752,7 +7774,8 @@ JS_APP = r"""
     (res.destaques || []).forEach(function(d){
       var li = criar('li');
       li.appendChild(criar('span', 'mini-nota', d.nota));
-      var extra = (res.leitura && ROTULO_LEITURA[d.leitura]) ? ' · ' + ROTULO_LEITURA[d.leitura] : '';
+      var extra = d.so_titulo ? ' · só pelo título' :
+                  ((res.leitura && ROTULO_LEITURA[d.leitura]) ? ' · ' + ROTULO_LEITURA[d.leitura] : '');
       li.appendChild(criar('span', null, d.titulo + (d.ano ? ' (' + d.ano + ')' : '') + extra));
       ol.appendChild(li);
     });
@@ -6791,8 +7814,15 @@ JS_APP = r"""
       if (String(a.url).indexOf('/relatorio/') === 0) { link.href = a.url; }
       link.target = '_blank'; link.rel = 'noopener';
       li.appendChild(link);
-      var extra = [a.perfil, a.data, a.rodada_mais ? 'busca a mais nº ' + a.rodada_mais : ''].filter(Boolean).join(' · ');
+      var extra = [a.perfil, a.data, a.rodada_mais ? 'busca a mais nº ' + a.rodada_mais : '',
+                   a.descarte ? 'relatório de descarte (incompleto)' : ''].filter(Boolean).join(' · ');
       if (extra) { li.appendChild(criar('span', 'dica-inline', ' · ' + extra)); }
+      if (a.formulario) {
+        var bf = criar('button', 'botao-formulario', 'Usar este formulário'); bf.type = 'button';
+        bf.title = 'Preenche o formulário com o que você escreveu nesta pesquisa, para mudar e pesquisar de novo';
+        bf.addEventListener('click', function(){ usarFormulario(a.pasta, a.data, bf); });
+        li.appendChild(bf);
+      }
       if (a.mais) {
         var b = criar('button', 'botao-mais', 'Buscar mais'); b.type = 'button';
         b.title = 'Nova busca sobre o mesmo tema, pulando os trabalhos que já apareceram';
@@ -6802,6 +7832,31 @@ JS_APP = r"""
       ul.appendChild(li);
     });
   }
+  function usarFormulario(pasta, data, botao){
+    if (!confirmarSubstituir()) { return; }
+    erro(''); travar(botao, true, 'Carregando...');
+    api('POST', '/api/formulario_anterior', {pasta: pasta}).then(function(r){
+      travar(botao, false);
+      if (!r.ok) { erro(r.erro); return; }
+      var f = r.formulario;
+      if (info.perfis[f.perfil]) { escolherPerfil(f.perfil); }
+      $('descricao').value = f.descricao || '';
+      $('assuntos').value = (f.assuntos || []).join('\n');
+      $('exclusoes').value = (f.exclusoes || []).join('\n');
+      anoEditado = true;
+      $('sem-limite').checked = !!f.sem_limite; $('ano').disabled = !!f.sem_limite;
+      if (!f.sem_limite) { $('ano').value = f.ano; }
+      [['prioridade-brasil', f.prioridade_brasil], ['apenas-portugues', f.apenas_portugues],
+       ['fontes-extras', f.fontes_extras], ['leitura', f.leitura]].forEach(function(par){
+        var cx = $(par[0]); cx.checked = !!par[1]; cx.dispatchEvent(new Event('change'));
+      });
+      atualizarContador(); limparErrosCampos(); mostrarSugestoes(f.exclusoes || []); mostrarRecomendacao(null);
+      mostrarSugestoesAssuntos([]);
+      tela('sec-form');
+      msgAjuda('Formulário da pesquisa de ' + data + ' carregado. Mude o que quiser e clique em "Ver custo e começar".');
+      $('descricao').scrollIntoView({block: 'center'});
+    });
+  }
   function estimarMaisAnterior(pasta, botao){
     erro(''); travar(botao, true, 'Calculando...');
     api('POST', '/api/estimar_mais', {pasta: pasta}).then(function(r){
@@ -6809,12 +7864,13 @@ JS_APP = r"""
       if (r.ok) {
         pastaMais = r.pasta; listaTexto($('lista-estimativa'), r.linhas);
         $('titulo-estimativa').textContent = 'Antes de buscar mais trabalhos'; $('botao-comecar').textContent = 'Buscar mais trabalhos';
-        $('botao-voltar').textContent = 'Voltar'; tela('sec-estimativa');
+        $('botao-voltar').textContent = 'Voltar'; $('ajuste-anterior').value = ''; $('bloco-ajuste-anterior').hidden = false;
+        tela('sec-estimativa');
       } else { erro(r.erro); }
     });
   }
   function estimativaNormal(){
-    pastaMais = null; $('titulo-estimativa').textContent = 'Antes de começar';
+    pastaMais = null; $('bloco-ajuste-anterior').hidden = true; $('titulo-estimativa').textContent = 'Antes de começar';
     $('botao-comecar').textContent = 'Começar a pesquisa'; $('botao-voltar').textContent = 'Voltar e editar';
   }
   function iniciarTrabalho(caminho, dados, botao){
@@ -6858,8 +7914,18 @@ JS_APP = r"""
       if (r.resultado) { ultimoResultado = r.resultado; }
       if (r.trabalho && r.trabalho.rodando) { atualizar(r.trabalho); return; }
       if (!r.chave) { telaChave(r.aviso_chave); return; }
+      if (r.conferindo_chave) { setTimeout(esperarChave, 1500); }
       if (r.resultado) { mostrarResultado(r.resultado); return; }
       tela('sec-form');
+    });
+  }
+  function esperarChave(){
+    // A chave guardada é conferida logo depois de a página abrir: se ela não funcionar, mostra a tela da chave.
+    api('GET', '/api/estado').then(function(r){
+      if (!r || !r.ok) { return; }
+      if (r.conferindo_chave) { setTimeout(esperarChave, 1500); return; }
+      info = r; infoChave();
+      if (!r.chave && !(r.trabalho && r.trabalho.rodando)) { telaChave(r.aviso_chave); }
     });
   }
 
@@ -6880,7 +7946,8 @@ JS_APP = r"""
         else { $('msg-chave').textContent = r.erro; }
       });
     });
-    $('assuntos').addEventListener('input', atualizarContador);
+    $('assuntos').addEventListener('input', function(){ atualizarContador(); sincronizarSugestoesAssuntos(); });
+    $('botao-sugerir-assuntos').addEventListener('click', pedirSugestoesAssuntos);
     $('exclusoes').addEventListener('input', sincronizarSugestoes);
     $('botao-ajuda').addEventListener('click', pedirPerguntas);
     $('ideia').addEventListener('keydown', function(ev){ if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { pedirPerguntas(); } });
@@ -6933,28 +8000,49 @@ JS_APP = r"""
     $('botao-palavras').addEventListener('click', pedirPalavras);
     $('botao-palavras-voltar').addEventListener('click', function(){ tela('sec-form'); });
     $('botao-comecar').addEventListener('click', function(){
-      if (pastaMais) { var p = pastaMais; estimativaNormal(); iniciarTrabalho('/api/buscar_mais', {pasta: p}, this); }
+      if (pastaMais) {
+        var p = pastaMais, aj = $('ajuste-anterior').value; estimativaNormal();
+        iniciarTrabalho('/api/buscar_mais', {pasta: p, ajuste: aj}, this);
+      }
       else { iniciarTrabalho('/api/iniciar', dadosFormulario(), this); }
     });
     $('botao-mais').addEventListener('click', function(){
       var b = this;
       if (!ultimoResultado || !ultimoResultado.pasta) { return; }
+      // o que foi escrito na caixa "Algum resultado não tem nada a ver?" também vale aqui
+      if (!$('ajuste-mais').value.trim() && $('pedido-refino').value.trim()) { $('ajuste-mais').value = $('pedido-refino').value; }
+      var aj = $('ajuste-mais').value.trim();
       erro(''); travar(b, true, 'Calculando...');
       api('POST', '/api/estimar_mais', {pasta: ultimoResultado.pasta}).then(function(r){
         travar(b, false);
-        if (r.ok) { listaTexto($('lista-estimativa-mais'), r.linhas); $('estimativa-mais').hidden = false; }
+        if (r.ok) {
+          $('msg-ajuste-mais').textContent = aj ? 'Ajuste que vai ser usado: "' + aj + '"' : 'Sem ajuste: as buscas novas seguem o mesmo formulário.';
+          listaTexto($('lista-estimativa-mais'), r.linhas); $('estimativa-mais').hidden = false;
+        }
         else { erro(r.erro); }
       });
     });
-    $('botao-interromper').addEventListener('click', function(){
-      var b = this;
-      if (!window.confirm('Interromper a pesquisa? Nada será salvo, e o que já foi gasto até agora não volta.')) { return; }
-      b.disabled = true; b.textContent = 'Interrompendo... (termina o passo atual)';
-      api('POST', '/api/interromper', {}).then(function(r){ if (!r.ok) { erro(r.erro); } });
+    $('botao-pausar').addEventListener('click', function(){
+      var b = $('botao-pausar'); b.disabled = true; b.textContent = 'Pausando... (termina o passo atual)';
+      api('POST', '/api/pausar', {}).then(function(r){ if (!r.ok) { erro(r.erro); } });
+    });
+    $('botao-retomar').addEventListener('click', function(){
+      $('botao-retomar').disabled = true; $('botao-descartar').disabled = true;
+      api('POST', '/api/retomar', {ajuste: $('ajuste-pausa').value}).then(function(r){
+        if (!r.ok) { erro(r.erro); $('botao-retomar').disabled = false; $('botao-descartar').disabled = false; }
+      });
+    });
+    $('botao-descartar').addEventListener('click', function(){
+      if (!window.confirm('Voltar ao início? A pesquisa para aqui e o que já foi feito fica salvo como relatório de ' +
+                          'descarte (incompleto). Depois você decide se apaga.')) { return; }
+      $('botao-retomar').disabled = true; $('botao-descartar').disabled = true;
+      api('POST', '/api/descartar', {}).then(function(r){ if (!r.ok) { erro(r.erro); } });
     });
     $('botao-mais-cancelar').addEventListener('click', function(){ $('estimativa-mais').hidden = true; });
     $('botao-mais-comecar').addEventListener('click', function(){
-      if (ultimoResultado && ultimoResultado.pasta) { iniciarTrabalho('/api/buscar_mais', {pasta: ultimoResultado.pasta}, this); }
+      if (ultimoResultado && ultimoResultado.pasta) {
+        iniciarTrabalho('/api/buscar_mais', {pasta: ultimoResultado.pasta, ajuste: $('ajuste-mais').value}, this);
+      }
     });
     $('botao-refino').addEventListener('click', function(){
       var dados = dadosRefino(), b = this;
@@ -7026,6 +8114,7 @@ HTML_APP = """<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
   <details><summary>2. Preenchendo o formulário</summary><ul>
   <li>Preencha os campos de 1 a 8. Os campos 4, 7 e 8 são opcionais.</li>
   <li>Não sabe explicar o que quer? Use <b>"Me ajude a descrever"</b>: escreva a ideia do jeito que vier, responda 2 ou 3 perguntas clicando nas respostas, e a IA preenche os campos 2, 3, 4 e 6 para você revisar.</li>
+  <li><b>"Sugerir assuntos"</b> (campo 3) e <b>"Sugerir o que deixar de fora"</b> (campo 4) mostram ideias em caixinhas: marque as que quiser e elas entram no campo.</li>
   <li>"Ver um exemplo preenchido" e "Limpar o formulário" não custam nada.</li>
   <li><b>"Só me dê as palavras-chave"</b> não pesquisa nada: só mostra palavras-chave do tema, em português e em inglês, para você procurar em outros portais.</li>
   <li><b>"Ver custo e começar"</b> mostra o custo antes. Nada é gasto até você confirmar.</li>
@@ -7039,14 +8128,21 @@ HTML_APP = """<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
 
   <details><summary>4. Durante a pesquisa</summary><ul>
   <li>A pesquisa leva alguns minutos (mais com as fontes extras e com a leitura completa). Deixe esta página aberta.</li>
-  <li><b>"Interromper pesquisa"</b>: o programa pergunta antes, termina o passo que está fazendo (alguns segundos), não salva nada e volta ao formulário. O que já foi gasto até ali não volta.</li>
+  <li><b>Passo a passo</b>: a caixa mostra, ao vivo, as buscas criadas, quantos trabalhos cada uma trouxe e as notas dadas. Se perceber que a pesquisa foi para o lugar errado (ex.: buscas sobre a ave guará), pause.</li>
+  <li><b>"Pausar pesquisa"</b>: o programa termina o passo que está fazendo (alguns segundos) e para. Na pausa nada é gasto. Você pode escrever um ajuste e clicar em <b>"Retomar pesquisa"</b>: o ajuste troca as buscas que ainda faltam e entra nas notas que ainda vão ser dadas. Os trabalhos que já tinham nota ficam com ela e ganham a etiqueta vermelha "Nota dada antes do ajuste".</li>
+  <li><b>"Voltar ao início"</b> (na pausa): para a pesquisa e salva o que já foi feito como <b>relatório de descarte</b> (incompleto), que aparece em "Pesquisas anteriores". Depois você decide se apaga a pasta.</li>
+  <li>Deixe a aba aberta durante a pausa: se ela ficar fechada por uns 20 minutos, o programa salva o descarte e desliga.</li>
   </ul></details>
 
   <details><summary>5. Lendo o relatório</summary><ul>
-  <li>O relatório abre no navegador e fica salvo na pasta "resultados", dentro da pasta do programa.</li>
+  <li>O relatório abre no navegador e fica salvo na pasta "resultados", dentro da pasta do programa. No fim dele, "Passo a passo da pesquisa" (fechado) mostra tudo o que o programa fez.</li>
   <li><b>A nota (0 a 10) diz o quanto o trabalho combina com o que você pediu.</b> Ela não diz se o trabalho é bom ou confiável: isso quem decide é você.</li>
+  <li>A IA dá uma nota para <b>cada assunto</b> do campo 3, e a nota do trabalho é a do assunto que ele mais trata (com 1 ponto a mais se tratar bem de vários). Não precisa falar de todos: falar bastante de um já basta. As etiquetas mostram os assuntos atendidos e a nota de cada um (ex.: "2. acidentes com serpentes · 8").</li>
+  <li>Se um tema do campo 4 ("não interessa") aparece só de lado no trabalho, a nota cai um pouco e um aviso explica (ex.: testes feitos em zoológico). Se ele é o foco do trabalho, a nota fica baixa.</li>
   <li>Com a leitura completa ligada, os trabalhos ficam em 3 grupos: lidos por completo, lidos em parte e avaliados só pelo resumo.</li>
-  <li>Etiquetas: "Acesso aberto" (dá para ler grátis), "BDTD" (tese ou dissertação brasileira), "SciELO", "Produção brasileira" (feito no Brasil), "Achado por N buscas" e o nome da fonte extra, quando veio de uma delas.</li>
+  <li>Etiqueta <b>"Avaliado só pelo título"</b>: a fonte não tinha resumo, então a IA viu só o título, o tipo e a revista. A nota desses vai no máximo até 6: abra o trabalho para conferir.</li>
+  <li>Etiquetas: "Acesso aberto" (dá para ler grátis), "BDTD" (tese ou dissertação brasileira), "SciELO", "Achado por N buscas" e o nome da fonte extra, quando veio de uma delas.</li>
+  <li>País e idioma: <b>"Brasileiro"</b> (em amarelo) quando pelo menos um autor, instituição ou revista é do Brasil; "Estrangeiro" quando são de outro país; e o idioma ("Em português", "Em inglês"...). Quando a fonte não informa, aparece "País não informado" ou "Idioma não informado".</li>
   <li>Etiqueta vermelha <b>"RETRATADO"</b>: o trabalho foi cancelado depois de publicado. Procure o motivo antes de usar.</li>
   <li>No modo Trabalho de grupo, "Referências prontas para copiar" junta as referências dos recomendados num lugar só. É um texto simples, não é ABNT completa: confira antes de entregar.</li>
   <li>No menu "Ordem dos trabalhos" você muda a ordem por nota, por citações (quantas vezes outros trabalhos citaram aquele) ou por ano. Trabalhos antigos tiveram mais tempo para ser citados.</li>
@@ -7055,7 +8151,10 @@ HTML_APP = """<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
 
   <details><summary>6. Depois da pesquisa</summary><ul>
   <li><b>"Algum resultado não tem nada a ver?"</b>: marque os trabalhos que não combinam ou escreva o que mudar. A IA reavalia os outros sem fazer buscas novas. O custo aparece antes.</li>
-  <li><b>"Buscar mais"</b>: faz buscas novas sobre o mesmo tema, pula os trabalhos que já apareceram e monta outro relatório. O anterior continua salvo.</li>
+  <li><b>"Buscar mais"</b>: faz buscas novas sobre o mesmo tema, pula os trabalhos que já apareceram e monta outro relatório. O anterior continua salvo. Antes de começar, dá para escrever um <b>ajuste</b> (ex.: "menos sobre acidentes, mais sobre paisagem"): ele vale para as buscas novas e para as notas.</li>
+  <li><b>Cota por assunto e fila de espera</b>: um mesmo assunto não pode ocupar mais que uma parte das vagas de avaliação, para o tema com mais publicações não engolir os outros. Os trabalhos que não couberem ficam na <b>fila de espera</b> e entram primeiro no próximo "Buscar mais", sem precisar buscar de novo.</li>
+  <li><b>"Usar este formulário"</b> (em "Pesquisas anteriores"): preenche o formulário com o que você escreveu naquela pesquisa, para mudar o que quiser e pesquisar de novo sem digitar tudo.</li>
+  <li>No relatório aberto pelo programa, o link <b>"Voltar ao Pesquisador"</b> (no topo) volta para esta tela.</li>
   <li>Artigo pedindo pagamento? No relatório, use "Procurar no CAPES" e entre com o login da sua universidade (Acesso CAFe). O programa nunca pede nem guarda essa senha.</li>
   <li>As pesquisas antigas aparecem no fim desta página, em "Pesquisas anteriores", e na pasta "resultados".</li>
   </ul></details>
@@ -7117,14 +8216,19 @@ HTML_APP = """<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
   <textarea id="descricao" rows="3" placeholder="Ex.: Quero entender por que as cobras aparecem mais nas cidades durante a seca."></textarea>
   <span class="msg-campo" data-erro="descricao"></span></div>
   <div class="campo"><span class="rotulo"><label for="assuntos">3. Assuntos que você precisa estudar</label> <button type="button" class="botao-q" aria-expanded="false" aria-controls="q-3" title="O que é isto?" aria-label="O que é o campo 3?">?</button> <span class="contador" id="contador-assuntos"></span></span>
-  <span class="explica-campo" id="q-3" hidden>Um assunto por linha (até 10). Cada assunto vira várias buscas. Prefira assuntos específicos: "alimentação do lobo-guará no Cerrado" traz resultados melhores que "lobo-guará".</span>
+  <span class="explica-campo" id="q-3" hidden>Um assunto por linha (até 10). Cada assunto vira várias buscas. Prefira assuntos específicos: "alimentação do lobo-guará no Cerrado" traz resultados melhores que "lobo-guará". O botão "Sugerir assuntos" dá ideias a partir do tema do campo 2.</span>
   <span class="dica" id="dica-assuntos"></span>
   <span class="exemplo"><b>Bom:</b> "por que cobras entram em áreas urbanas na seca"
   <b>Fraco:</b> "serpentes" (amplo demais: vem de tudo, até religião e zoológico)</span>
   <textarea id="assuntos" rows="4"></textarea>
-  <span class="msg-campo" data-erro="assuntos"></span></div>
+  <span class="msg-campo" data-erro="assuntos"></span>
+  <div class="acoes"><button type="button" id="botao-sugerir-assuntos">Sugerir assuntos</button>
+  <span class="dica-inline">Usa a IA, custa menos de 1 centavo de dólar. Precisa do tema (campo 2).</span></div>
+  <p class="msg" id="msg-sugestoes-assuntos" role="status"></p>
+  <div id="bloco-sugestoes-assuntos" hidden><span class="dica">Marque os assuntos que quiser estudar (cada um entra numa linha):</span>
+  <div class="sugestoes" id="sugestoes-assuntos"></div></div></div>
   <div class="campo"><span class="rotulo"><label for="exclusoes">4. Assuntos que NÃO interessam <span class="opcional">(opcional)</span></label> <button type="button" class="botao-q" aria-expanded="false" aria-controls="q-4" title="O que é isto?" aria-label="O que é o campo 4?">?</button></span>
-  <span class="explica-campo" id="q-4" hidden>Coisas com nome parecido que atrapalham. Ex.: numa pesquisa sobre o lobo-guará, "guará-vermelho, a ave". Os trabalhos sobre isso recebem nota baixa. O botão "Sugerir o que deixar de fora" dá ideias.</span>
+  <span class="explica-campo" id="q-4" hidden>Coisas com nome parecido que atrapalham. Ex.: numa pesquisa sobre o lobo-guará, "guará-vermelho, a ave". Trabalhos que têm isso como foco recebem nota baixa; se aparece só de lado, a nota cai um pouco e um aviso explica. O botão "Sugerir o que deixar de fora" dá ideias.</span>
   <span class="dica">Um por linha. Servem para tirar da busca trabalhos que usam palavras parecidas mas falam de outra coisa.</span>
   <span class="exemplo"><b>Bom:</b> "veneno e toxinas" (um assunto que costuma atrapalhar)
   <b>Fraco:</b> "coisas chatas" (a IA não sabe o que cortar)</span>
@@ -7187,6 +8291,11 @@ HTML_APP = """<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
 <section id="sec-estimativa" class="painel" hidden>
   <h2 id="titulo-estimativa">Antes de começar</h2>
   <ul class="lista-est" id="lista-estimativa"></ul>
+  <div id="bloco-ajuste-anterior" hidden>
+    <label for="ajuste-anterior" class="dica">Quer ajustar as buscas novas? Escreva aqui (opcional). Ex.: "menos sobre
+    acidentes, mais sobre paisagem". O ajuste vale para as buscas novas e para as notas.</label>
+    <textarea id="ajuste-anterior" rows="2" maxlength="500"></textarea>
+  </div>
   <div class="acoes"><button type="button" id="botao-comecar" class="principal grande">Começar a pesquisa</button>
   <button type="button" id="botao-voltar">Voltar e editar</button></div>
 </section>
@@ -7197,9 +8306,23 @@ HTML_APP = """<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
   <div class="barra"><div id="barra-preenchida"></div></div>
   <p class="msg" id="msg-andamento"></p>
   <ul class="avisos" id="avisos-andamento"></ul>
-  <p class="dica">Pode deixar esta aba aberta e fazer outra coisa. Se você fechar a aba, a pesquisa continua:
-  é só abrir o Abrir_Pesquisador de novo para ver o resultado.</p>
-  <div class="acoes"><button type="button" id="botao-interromper">Interromper pesquisa</button></div>
+  <div class="caixa-passos"><b>Passo a passo</b> <span class="dica-inline">(o que o programa está fazendo; se perceber
+  que foi para o lugar errado, pause e ajuste)</span>
+  <ol class="passos" id="lista-passos"></ol></div>
+  <div id="painel-pausa" class="painel-pausa" hidden>
+    <p><b>Pesquisa pausada.</b> Nada está sendo gasto agora.</p>
+    <label for="ajuste-pausa">Quer ajustar algo? Escreva aqui (opcional):</label>
+    <textarea id="ajuste-pausa" rows="2" maxlength="500" placeholder="Ex.: não quero nada sobre a ave guará"></textarea>
+    <span class="dica">O ajuste vale daqui para frente: troca as buscas que ainda faltam e entra nas notas que ainda
+    vão ser dadas. Os trabalhos que já têm nota ficam com ela, com uma etiqueta vermelha avisando.</span>
+    <div class="acoes"><button type="button" id="botao-retomar" class="principal">Retomar pesquisa</button>
+    <button type="button" id="botao-descartar">Voltar ao início</button></div>
+    <span class="dica">"Voltar ao início" para a pesquisa e salva o que já foi feito como relatório de descarte.
+    Deixe esta aba aberta durante a pausa.</span>
+  </div>
+  <p class="dica" id="dica-andamento">Pode deixar esta aba aberta e fazer outra coisa. Se você fechar a aba, a pesquisa
+  continua: é só abrir o Abrir_Pesquisador de novo para ver o resultado.</p>
+  <div class="acoes" id="acoes-andamento"><button type="button" id="botao-pausar">Pausar pesquisa</button></div>
 </section>
 
 <section id="sec-resultado" class="painel" hidden>
@@ -7240,8 +8363,11 @@ HTML_APP = """<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
   <div class="refino" id="bloco-mais" hidden>
     <h3>Quer mais trabalhos sobre este tema?</h3>
     <span class="dica" id="dica-mais"></span>
+    <label for="ajuste-mais" class="dica">Quer ajustar as buscas novas? Escreva aqui (opcional). Ex.: "menos sobre
+    acidentes, mais sobre paisagem". O ajuste vale para as buscas novas e para as notas.</label>
+    <textarea id="ajuste-mais" rows="2" maxlength="500"></textarea>
     <div class="acoes"><button type="button" id="botao-mais">Ver custo de buscar mais</button></div>
-    <div id="estimativa-mais" hidden><ul class="lista-est" id="lista-estimativa-mais"></ul>
+    <div id="estimativa-mais" hidden><p class="msg" id="msg-ajuste-mais"></p><ul class="lista-est" id="lista-estimativa-mais"></ul>
     <div class="acoes"><button type="button" id="botao-mais-comecar" class="principal">Buscar mais trabalhos</button>
     <button type="button" id="botao-mais-cancelar">Cancelar</button></div></div>
   </div>
@@ -7300,6 +8426,8 @@ def _proteger(funcao):
             import traceback
 
             traceback.print_exc()
+    if aviso:
+        avisar_abertura("erro", aviso)
     if aviso and SEM_JANELA:  # sem janela preta, ninguém leria o erro: mostra numa caixa de aviso
         mostrar_aviso_na_tela(aviso + f"\n\n(Mais detalhes no arquivo {ARQUIVO_LOG}, na pasta do programa.)")
     return 1
