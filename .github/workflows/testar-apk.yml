@@ -1,7 +1,12 @@
-name: Testar o APK num Android virtual
+name: Assinar, testar e publicar o APK
 
 on:
   workflow_dispatch:
+    inputs:
+      publicar:
+        description: Colocar no link público de download, se passar nos testes
+        type: boolean
+        default: false
   workflow_run:
     workflows: ["Build APK - Pesquisador Acadêmico (Android)"]
     types: [completed]
@@ -14,6 +19,16 @@ on:
 permissions:
   contents: read
   actions: read
+
+# Um teste novo cancela o que estava rodando. Uma publicação nunca é cancelada por um teste.
+concurrency:
+  group: testar-apk-${{ inputs.publicar && 'publicar' || 'teste' }}
+  cancel-in-progress: true
+
+env:
+  # "Impressão digital" da assinatura fixa do app. É pública: aparece em qualquer APK assinado com ela.
+  # O segredo é a assinatura em si, guardada em Settings > Secrets > ASSINATURA_APK.
+  IMPRESSAO_DIGITAL: 81a6590bf387e565de7e033c5ac43399bb058dad3ac7027537109e95d90094c6
 
 jobs:
   bases:
@@ -28,22 +43,108 @@ jobs:
       - run: pip install -q pypdf
       - run: python testes/testar_internet.py
 
-  android:
-    name: App no Android virtual
+  # Único lugar que usa a assinatura fixa. Não roda programa de terceiros: só as ferramentas do Android.
+  assinar:
+    name: Assinar o APK
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
+    outputs:
+      fixa: ${{ steps.assinar.outputs.fixa }}
+      versao: ${{ steps.assinar.outputs.versao }}
+      commit: ${{ steps.baixar.outputs.commit }}
+    steps:
+      - name: Baixar o APK mais novo e o anterior
+        id: baixar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p baixado/novo baixado/publicado baixado/anterior
+          gh run list --workflow build-apk.yml --status success --limit 2 --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"' > builds.txt
+          cat builds.txt
+          read -r NOVO COMMIT < builds.txt
+          gh run download "$NOVO" -n pesquisador-academico-apk -D baixado/novo
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          # O teste de atualização parte do APK que as pessoas já têm (o do link). Sem ele, parte do build anterior.
+          if ! gh release download --pattern pesquisador-academico.apk -D baixado/publicado; then
+            ANTERIOR=$(sed -n '2s/ .*//p' builds.txt)
+            [ -z "$ANTERIOR" ] || gh run download "$ANTERIOR" -n pesquisador-academico-apk -D baixado/anterior || true
+          fi
+          find baixado -name '*.apk' -exec ls -la {} +
+
+      - name: Assinar
+        id: assinar
+        env:
+          ASSINATURA: ${{ secrets.ASSINATURA_APK }}
+          PUBLICAR: ${{ inputs.publicar }}
+        run: |
+          CHAVE="$RUNNER_TEMP/app.keystore"
+          trap 'rm -f "$CHAVE"' EXIT
+          if [ -n "$ASSINATURA" ]; then
+            FIXA=sim
+            printf '%s' "$ASSINATURA" | tr -d '[:space:]' | base64 -d > "$CHAVE" 2>/dev/null || true
+            LIDA=$(keytool -list -v -keystore "$CHAVE" -storepass android 2>/dev/null | sed -n 's/.*SHA256: //p' | tr 'A-F' 'a-f' | tr -d ': \n')
+            if [ "$LIDA" != "$IMPRESSAO_DIGITAL" ]; then
+              echo "::error::O texto guardado em ASSINATURA_APK não é a assinatura do app. Talvez tenha sido copiado pela metade."
+              exit 1
+            fi
+          elif [ "$PUBLICAR" = true ]; then
+            echo "::error::Falta guardar a assinatura do app em Settings > Secrets > ASSINATURA_APK. Sem ela, nada é publicado."
+            exit 1
+          else
+            FIXA=nao
+            echo "::notice::A assinatura fixa ainda não está guardada. Este APK usa uma assinatura descartável, só para o teste."
+            keytool -genkeypair -keystore "$CHAVE" -storetype PKCS12 -storepass android -keypass android -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -sigalg SHA256withRSA -validity 30 -dname "CN=So para teste"
+          fi
+
+          FERRAMENTAS=$(ls -d "$ANDROID_HOME"/build-tools/*/ | grep -v rc | sort -V | tail -1)
+          assinar() {
+            "$FERRAMENTAS/apksigner" sign --ks "$CHAVE" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android \
+              --v4-signing-enabled false --out "$2" "$1"
+          }
+          mkdir -p apk/novo apk/anterior
+          assinar "$(find baixado/novo -name '*.apk' | head -1)" apk/novo/pesquisador-academico.apk
+          PUBLICADO=$(find baixado/publicado -name '*.apk' | head -1)
+          ANTERIOR=$(find baixado/anterior -name '*.apk' | head -1)
+          if [ -n "$PUBLICADO" ] && [ "$FIXA" = sim ]; then
+            cp "$PUBLICADO" apk/anterior/anterior.apk
+          elif [ -n "$PUBLICADO$ANTERIOR" ]; then
+            assinar "${PUBLICADO:-$ANTERIOR}" apk/anterior/anterior.apk
+          fi
+
+          for ARQUIVO in apk/*/*.apk; do
+            DIGITAL=$("$FERRAMENTAS/apksigner" verify --print-certs "$ARQUIVO" | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u)
+            echo "$ARQUIVO | assinatura $DIGITAL | $("$FERRAMENTAS/aapt2" dump badging "$ARQUIVO" | head -1)"
+            if [ "$FIXA" = sim ] && [ "$DIGITAL" != "$IMPRESSAO_DIGITAL" ]; then
+              echo "::error::$ARQUIVO não ficou com a assinatura fixa do app."
+              exit 1
+            fi
+          done
+          VERSAO=$("$FERRAMENTAS/aapt2" dump badging apk/novo/pesquisador-academico.apk | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
+          [ -n "$VERSAO" ]
+          { echo "fixa=$FIXA"; echo "versao=$VERSAO"; } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-assinado
+          path: apk
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: App no Android virtual
+    needs: assinar
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 
-      - name: Baixar o APK mais recente
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          RUN=$(gh run list -R "$GITHUB_REPOSITORY" --workflow build-apk.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-          echo "APK do build $RUN"
-          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n pesquisador-academico-apk -D apk
-          ls -la apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-assinado
+          path: apk
 
       - name: Ligar a aceleração do Android virtual
         run: |
@@ -64,3 +165,57 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: python3 testes/testar_no_android.py apk
+
+  publicar:
+    name: Publicar no link de download
+    needs: [assinar, android]
+    if: inputs.publicar && needs.assinar.outputs.fixa == 'sim'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-assinado
+          path: apk
+
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSAO: ${{ needs.assinar.outputs.versao }}
+          COMMIT: ${{ needs.assinar.outputs.commit }}
+        run: |
+          APK=apk/novo/pesquisador-academico.apk
+          TITULO="Pesquisador Acadêmico $VERSAO para Android"
+          cat > notas.md <<'FIM'
+          Aplicativo do Pesquisador Acadêmico para celular Android (versão 7 ou mais nova).
+
+          **Para instalar:** toque em **pesquisador-academico.apk**, logo abaixo, abra o arquivo baixado e confirme a instalação.
+
+          **Para atualizar:** faça a mesma coisa, por cima do app que já está no celular. Os relatórios salvos continuam nele.
+
+          Cada pessoa usa a própria chave da IA, a mesma do programa do computador.
+          FIM
+          if gh release view "v$VERSAO" > /dev/null 2>&1; then
+            gh release upload "v$VERSAO" "$APK" --clobber
+            gh release edit "v$VERSAO" --title "$TITULO" --notes-file notas.md --latest
+          else
+            criar() { gh release create "v$VERSAO" "$APK" --title "$TITULO" --notes-file notas.md --latest "$@"; }
+            # O GitHub pode recusar um commit que mexeu nos roteiros desta pasta. Aí a versão fica no commit mais novo.
+            criar --target "$COMMIT" || criar
+          fi
+
+      - name: Conferir o link como qualquer pessoa, sem login
+        run: |
+          LINK="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/pesquisador-academico.apk"
+          for VEZ in 1 2 3 4 5 6 7 8; do
+            if curl -fsSL -o baixado.apk "$LINK" && cmp baixado.apk apk/novo/pesquisador-academico.apk; then
+              echo "::notice::O link entrega o APK testado: $LINK"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::O link não entregou o APK que acabou de ser testado: $LINK"
+          exit 1
