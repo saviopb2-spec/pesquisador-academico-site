@@ -15,7 +15,10 @@ falhas = []
 
 
 def adb(*partes, t=90):
-    r = subprocess.run(["adb", *partes], capture_output=True, text=True, timeout=t, errors="replace")
+    try:
+        r = subprocess.run(["adb", *partes], capture_output=True, text=True, timeout=t, errors="replace")
+    except subprocess.TimeoutExpired:
+        return f"sem resposta do Android em {t}s"
     return (r.stdout + r.stderr).strip()
 
 
@@ -62,6 +65,15 @@ def nos():
             classe = (n.get("class") or "").rsplit(".", 1)[-1]
             if (nome or classe == "EditText") and len(lados) == 4:
                 achados.append((nome, classe, lados))
+        # O Android virtual às vezes trava um programa dele mesmo (a tela inicial, por exemplo) e põe um aviso por cima
+        # de tudo. Se o aviso não é do nosso app, fecha e olha de novo.
+        if any(re.search(r"isn.t responding|keeps stopping|has stopped", n) and "Pesquisador" not in n for n, _, _ in achados):
+            botao = next((l for n, _, l in achados if n in ("Wait", "Close app", "Close")), None)
+            if botao:
+                print("   (fechando um aviso do Android virtual:", achados[0][0] + ")", flush=True)
+                sh(f"input tap {(botao[0] + botao[2]) // 2} {(botao[1] + botao[3]) // 2}")
+                time.sleep(2)
+                continue
         return achados
     return []
 
@@ -109,7 +121,7 @@ def na_frente():
 
 def aviso_do_android():
     janelas = sh("dumpsys window windows")
-    return " / ".join(sorted(set(re.findall(r"(Application Error: [\w.]+|Application Not Responding: [\w.]+)", janelas))))
+    return " / ".join(sorted(set(re.findall(r"Application (?:Error|Not Responding): " + re.escape(PACOTE), janelas))))
 
 
 def pid():
