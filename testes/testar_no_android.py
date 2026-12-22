@@ -155,8 +155,28 @@ apk = glob.glob(os.path.join(sys.argv[1], "*.apk"))[0]
 print("APK:", os.path.basename(apk), os.path.getsize(apk), "| esperado: versão", VERSAO)
 print("Android", sh("getprop ro.build.version.release"), "|", sh("getprop ro.product.cpu.abilist"))
 adb("forward", "tcp:18765", "tcp:8765")
-ok("instala", "Success" in adb("install", "-r", "-g", apk, t=240))
-sh("logcat -c")
+adb("logcat", "-G", "16M"); adb("logcat", "-c")
+subprocess.Popen("adb logcat -v time > /tmp/registro.txt 2>/dev/null", shell=True)
+
+
+def explicar(linhas=90):
+    """Quando o app não abre: mostra o que o Android registrou sobre ele."""
+    time.sleep(1)
+    todas = open("/tmp/registro.txt", errors="replace").read().splitlines()
+    dele = [l for l in todas if re.search(r"saviopb2|isadoracademico|python|PythonActivity|PythonUtil|AndroidRuntime|DEBUG  |libc  |WebViewLoader|jnius|lowmemory|ndk_translation", l)
+            and "Could not ping" not in l]
+    print("\n".join(["   . " + l[:230] for l in dele[-linhas:]]), flush=True)
+
+
+print("\n== 0. Instalar do zero e abrir pela primeira vez, 4 vezes")
+for vez in range(1, 5):
+    adb("uninstall", PACOTE)
+    ok(f"instalação {vez}", "Success" in adb("install", "-g", apk, t=240))
+    quem, demora = abrir(100)
+    if not ok(f"primeira abertura {vez}", quem.get("programa") and tela_do_programa(30), f"{demora:.0f}s"):
+        print("   na frente:", na_frente(), "| processo:", pid() or "nenhum")
+        explicar()
+sh(f"am force-stop {PACOTE}")
 
 print("\n== 1. Abrir")
 quem, demora = abrir()
@@ -227,7 +247,7 @@ if ok("liga com a internet de mentira", quem):
     campo = achar("", campo=True)
     if ok("tem onde colar a chave", campo):
         sh(f"input tap {campo[0]} {campo[1]}"); time.sleep(1); sh("input text sk-ant-teste-valida"); sh("input keyevent 111"); time.sleep(1)
-        tocar("Conferir chave"); ok("a chave digitada na tela abre o formulário", esperar("Descreva o tema", 30))
+        tocar("Conferir chave"); ok("a chave digitada na tela abre o formulário", esperar("Chave da IA conferida", 30))
         foto("formulario")
     tema = (pedir("/api/estado", token=pegar_token()).get("anteriores") or [{}])[0].get("tema", "")
     ponto = rolar_ate(tema[:30]) if tema else None
