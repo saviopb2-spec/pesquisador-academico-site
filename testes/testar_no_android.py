@@ -1,0 +1,252 @@
+# -*- coding: utf-8 -*-
+"""
+Instala o APK num Android virtual e usa o app como uma pessoa usaria.
+Roda sozinho no GitHub depois de cada build. Não usa chave da IA e não gasta nada.
+"""
+import base64, glob, io, json, os, re, subprocess, sys, time, urllib.error, urllib.request
+import xml.etree.ElementTree as ET
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, AQUI)
+PACOTE = "com.saviopb2.pesquisadoracademico"
+TELA = PACOTE + "/org.kivy.android.PythonActivity"
+VERSAO = re.search(r'^VERSAO = "(.+?)"', open(os.path.join(AQUI, "..", "pesquisador.py"), encoding="utf-8").read(), re.M).group(1)
+falhas = []
+
+
+def adb(*partes, t=90):
+    r = subprocess.run(["adb", *partes], capture_output=True, text=True, timeout=t, errors="replace")
+    return (r.stdout + r.stderr).strip()
+
+
+def sh(comando, t=90):
+    return adb("shell", comando, t=t)
+
+
+def ok(nome, valor, detalhe=""):
+    if not valor:
+        falhas.append(nome)
+    print(f"{'OK   ' if valor else 'FALHA'} | {nome}" + (f"  [{str(detalhe)[:300]}]" if detalhe != "" else ""), flush=True)
+    return bool(valor)
+
+
+def foto(nome):
+    """Guarda a foto da tela e escreve uma cópia pequena no registro."""
+    bruto = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(bruto)).convert("RGB")
+        im.thumbnail((420, 940))
+        b = io.BytesIO(); im.save(b, "JPEG", quality=55)
+        texto = base64.b64encode(b.getvalue()).decode()
+        print(f"##FOTO {nome}##")
+        for i in range(0, len(texto), 3000):
+            print("##" + texto[i:i + 3000])
+        print("##FIM##", flush=True)
+    except Exception as erro:
+        print("sem foto:", erro)
+
+
+def nos():
+    for _ in range(4):
+        sh("uiautomator dump /sdcard/tela.xml")
+        try:
+            raiz = ET.fromstring(adb("exec-out", "cat", "/sdcard/tela.xml"))
+        except ET.ParseError:
+            time.sleep(1)
+            continue
+        achados = []
+        for n in raiz.iter("node"):
+            nome = " ".join(((n.get("text") or "") + " " + (n.get("content-desc") or "")).split())
+            lados = [int(v) for v in re.findall(r"-?\d+", n.get("bounds") or "")]
+            classe = (n.get("class") or "").rsplit(".", 1)[-1]
+            if (nome or classe == "EditText") and len(lados) == 4:
+                achados.append((nome, classe, lados))
+        return achados
+    return []
+
+
+def achar(texto, exato=False, campo=False):
+    """Onde está, na tela, o botão ou texto (ou, com campo=True, a primeira caixa de digitar)."""
+    for nome, classe, (x1, y1, x2, y2) in nos():
+        if (classe == "EditText") == campo and (nome == texto if exato else texto in nome) and x2 > x1 and y2 > y1:
+            return (x1 + x2) // 2, (y1 + y2) // 2
+    return None
+
+
+def rolar_ate(texto, vezes=20):
+    for _ in range(vezes):
+        ponto = achar(texto)
+        if ponto and 250 < ponto[1] < 2150:
+            return ponto
+        sh("input swipe 540 1800 540 500 120")
+        time.sleep(1.2)
+    return None
+
+
+def esperar(texto, t=60, exato=False):
+    fim = time.time() + t
+    while time.time() < fim:
+        ponto = achar(texto, exato)
+        if ponto:
+            return ponto
+        time.sleep(1)
+    return None
+
+
+def tocar(texto, exato=False, t=20):
+    ponto = esperar(texto, t, exato)
+    if ponto:
+        sh(f"input tap {ponto[0]} {ponto[1]}")
+        time.sleep(1.2)
+    return bool(ponto)
+
+
+def na_frente():
+    achado = re.search(r"(?:topResumedActivity|mResumedActivity)[^\n]*?\s([\w.]+/[\w.$]+)", sh("dumpsys activity activities"))
+    return achado.group(1) if achado else ""
+
+
+def aviso_do_android():
+    janelas = sh("dumpsys window windows")
+    return " / ".join(sorted(set(re.findall(r"(Application Error: [\w.]+|Application Not Responding: [\w.]+)", janelas))))
+
+
+def pid():
+    return sh(f"pidof {PACOTE}")
+
+
+def pedir(caminho, dados=None, token="", t=60):
+    pedido = urllib.request.Request("http://127.0.0.1:18765" + caminho, data=None if dados is None else json.dumps(dados).encode(),
+                                    headers={"Host": "127.0.0.1:8765", "X-Pesquisador": token, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(pedido, timeout=t) as r:
+            corpo = r.read().decode()
+    except urllib.error.HTTPError as erro:
+        corpo = erro.read().decode()
+    return json.loads(corpo) if corpo.startswith("{") else corpo
+
+
+def abrir(t=120):
+    comeco = time.time()
+    sh(f"am start -W -n {TELA}")
+    fim = time.time() + t
+    while time.time() < fim:
+        try:
+            quem = pedir("/api/ola", t=5)
+            if isinstance(quem, dict):
+                return quem, time.time() - comeco
+        except Exception:
+            pass
+        time.sleep(0.5)
+    return {}, time.time() - comeco
+
+
+def pegar_token():
+    return re.search(r'PESQUISADOR_TOKEN = "([^"]+)"', pedir("/")).group(1)
+
+
+def tela_do_programa(t=60):
+    return esperar("Encerrar programa", t)
+
+
+# ---------------------------------------------------------------------------
+apk = glob.glob(os.path.join(sys.argv[1], "*.apk"))[0]
+print("APK:", os.path.basename(apk), os.path.getsize(apk), "| esperado: versão", VERSAO)
+print("Android", sh("getprop ro.build.version.release"), "|", sh("getprop ro.product.cpu.abilist"))
+adb("forward", "tcp:18765", "tcp:8765")
+ok("instala", "Success" in adb("install", "-r", "-g", apk, t=240))
+sh("logcat -c")
+
+print("\n== 1. Abrir")
+quem, demora = abrir()
+ok("o programa liga dentro do app", quem.get("programa"), f"{demora:.0f}s")
+ok(f"é a versão {VERSAO}", quem.get("versao") == VERSAO, quem.get("versao"))
+ok("a tela do programa aparece", tela_do_programa(90))
+ok("tem o botão 'Como usar'", achar("Como usar"))
+foto("abriu")
+
+print("\n== 2. Falar com a IA de verdade (com uma chave falsa, só para ver a recusa)")
+if quem:
+    r = pedir("/api/chave", {"chave": "sk-ant-api03-chave-falsa-do-teste", "lembrar": False}, pegar_token(), t=90)
+    ok("a IA responde e recusa a chave falsa", "inválida" in str(r.get("erro")), r.get("erro"))
+
+print("\n== 3. Encerrar programa")
+ok("toca em 'Encerrar programa'", tocar("Encerrar programa"))
+ok("aparece a pergunta", esperar("Encerrar o Pesquisador?", 8))
+foto("pergunta")
+tocar("Não", exato=True, t=5)
+ok("'Não' fecha a pergunta e o app continua", not achar("Encerrar o Pesquisador?") and pid())
+tocar("Encerrar programa"); tocar("Sim", exato=True, t=5); time.sleep(4)
+ok("'Sim' fecha o app", not pid() and PACOTE not in na_frente(), na_frente())
+ok("sem aviso de erro do Android", not aviso_do_android(), aviso_do_android())
+quem, demora = abrir(60)
+ok("reabre logo em seguida", quem and tela_do_programa(60), f"{demora:.0f}s")
+sh("input keyevent 4; sleep 0.5; input keyevent 4"); time.sleep(3)
+quem, demora = abrir(60)
+ok("fecha com o botão voltar e reabre", quem and tela_do_programa(60), f"{demora:.0f}s")
+
+print("\n== 4. Pesquisa completa (internet de mentira, com quedas de conexão)")
+import internet_falsa  # noqa: E402
+porta = internet_falsa.ligar()
+sh(f"am force-stop {PACOTE}")
+open("/tmp/internet_falsa.txt", "w").write(f"http://10.0.2.2:{porta}")
+adb("push", os.path.join(AQUI, "app_com_internet_falsa.py"), "/data/local/tmp/main.py"); adb("push", "/tmp/internet_falsa.txt", "/data/local/tmp/internet_falsa.txt")
+print(sh("chmod 644 /data/local/tmp/main.py /data/local/tmp/internet_falsa.txt; "
+         f"run-as {PACOTE} sh -c 'cd files/app && (test -f main_original.pyc || mv main.pyc main_original.pyc); "
+         "cp /data/local/tmp/main.py /data/local/tmp/internet_falsa.txt . && ls main* internet*'"))
+quem, _ = abrir()
+trabalho = {}
+if ok("liga com a internet de mentira", quem):
+    token = pegar_token()
+    ok("aceita a chave do teste", pedir("/api/chave", {"chave": "sk-ant-teste-valida"}, token).get("ok"))
+    r = pedir("/api/iniciar", {"perfil": "grupo", "descricao": "Quero entender por que aparecem tantas serpentes nas cidades durante a estação chuvosa.",
+                               "assuntos": "acidentes com serpentes em áreas urbanas\nmanejo e resgate de serpentes", "exclusoes": "toxinas", "ano": "2010",
+                               "sem_limite": False, "prioridade_brasil": False, "apenas_portugues": False, "fontes_extras": True, "leitura": True}, token)
+    ok("a pesquisa começa", r.get("ok"), "" if r.get("ok") else r)
+    comeco = time.time()
+    while time.time() - comeco < 600:
+        time.sleep(3)
+        andamento = pedir("/api/andamento", token=token)
+        trabalho = andamento.get("trabalho") or {}
+        if not trabalho.get("rodando"):
+            break
+    resultado = andamento.get("resultado") or {}
+    ok("a pesquisa termina", trabalho.get("mensagem") == "Pronto!" and not trabalho.get("erro"), trabalho.get("erro") or f"{time.time() - comeco:.0f}s")
+    print("resultado:", json.dumps({k: v for k, v in resultado.items() if isinstance(v, (int, str, bool))}, ensure_ascii=False)[:900])
+    ok("seguiu link de PDF com acento e espaço", any("educação ambiental" in c for c in internet_falsa.REGISTRO))
+    ok("seguiu redirecionamento de site moderno", "/pdf/destino.pdf" in internet_falsa.REGISTRO)
+
+    print("\n== 5. Relatório e links")
+    url = str(resultado.get("relatorio_url") or "")
+    pagina = pedir(url) if url.startswith("/relatorio/") else ""
+    ok("o relatório abre", len(pagina) > 20000, f"{len(pagina)} letras")
+    lidos = len(re.findall(r"Lido por completo|lido por completo", pagina))
+    ok("leu PDFs e páginas no celular", lidos > 0, f"{lidos} marcas de leitura completa")
+    sh(f"am force-stop {PACOTE}"); abrir(); tela_do_programa()
+    campo = achar("", campo=True)
+    if ok("tem onde colar a chave", campo):
+        sh(f"input tap {campo[0]} {campo[1]}"); time.sleep(1); sh("input text sk-ant-teste-valida"); sh("input keyevent 111"); time.sleep(1)
+        tocar("Conferir chave"); ok("a chave digitada na tela abre o formulário", esperar("Descreva o tema", 30))
+        foto("formulario")
+    tema = (pedir("/api/estado", token=pegar_token()).get("anteriores") or [{}])[0].get("tema", "")
+    ponto = rolar_ate(tema[:30]) if tema else None
+    if ok("a pesquisa aparece na lista", ponto, tema[:60]):
+        sh(f"input tap {ponto[0]} {ponto[1]}"); time.sleep(4)
+        ok("o relatório abre dentro do app", PACOTE in na_frente() and not achar("Conferir chave"))
+        foto("relatorio")
+        ponto = rolar_ate("Abrir o trabalho")
+        if ok("acha um link de artigo", ponto):
+            sh(f"input tap {ponto[0]} {ponto[1]}"); time.sleep(5)
+            ok("o artigo abre no navegador do celular", na_frente() and PACOTE not in na_frente(), na_frente())
+            foto("link_externo")
+            sh(f"am start -n {TELA}"); time.sleep(2)
+            ok("o relatório continua aberto ao voltar", achar("Abrir o trabalho"))
+
+print("\n== 6. Erros registrados pelo Android")
+registro = adb("logcat", "-d", t=60)
+graves = [l for l in registro.splitlines() if re.search(r"FATAL EXCEPTION|Fatal signal|Traceback \(most recent|Error:", l) and re.search(r"python|Python|DEBUG|AndroidRuntime|libc", l)]
+print("\n".join(graves[-25:]) or "nenhum")
+print("\n".join([l for l in registro.splitlines() if " python " in l or "python  :" in l][-25:]))
+print(f"\nRESUMO: {len(falhas)} falha(s)", falhas)
+sys.exit(1 if falhas else 0)
