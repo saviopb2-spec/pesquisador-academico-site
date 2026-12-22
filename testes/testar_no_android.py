@@ -151,13 +151,23 @@ def tela_do_programa(t=60):
 
 
 # ---------------------------------------------------------------------------
-apk = glob.glob(os.path.join(sys.argv[1], "*.apk"))[0]
-print("APK:", os.path.basename(apk), os.path.getsize(apk), "| esperado: versão", VERSAO)
+apk = glob.glob(os.path.join(sys.argv[1], "novo", "*.apk"))[0]
+anterior = (glob.glob(os.path.join(sys.argv[1], "anterior", "*.apk")) or [""])[0]  # o que as pessoas já têm no celular
+print("APK:", os.path.basename(apk), os.path.getsize(apk), "| esperado: versão", VERSAO, "| anterior:", anterior or "nenhum")
 print("Android", sh("getprop ro.build.version.release"), "|", sh("getprop ro.product.cpu.abilist"))
 adb("forward", "tcp:18765", "tcp:8765")
 time.sleep(150)  # recém-ligado, o Android virtual passa uns 2 minutos matando programas (até os do Google)
 adb("logcat", "-G", "16M"); adb("logcat", "-c")
 subprocess.Popen("adb logcat -v time > /tmp/registro.txt 2>/dev/null", shell=True)
+
+
+def como_o_app(comando, t=90):
+    """Roda um comando com o acesso do próprio app (só ele enxerga a própria pasta)."""
+    return sh(f"run-as {PACOTE} sh -c '{comando}'", t=t)
+
+
+def guardados():
+    return pedir("/api/estado", token=pegar_token()).get("anteriores") or []
 
 
 def explicar(linhas=90):
@@ -300,7 +310,43 @@ if quem:
         time.sleep(3)
     ok("ao voltar, a pesquisa termina", trabalho.get("mensagem") == "Pronto!" and not trabalho.get("erro"), trabalho.get("erro") or f"{time.time() - comeco:.0f}s depois de voltar")
 
-print("\n== 7. Erros registrados pelo Android")
+print("\n== 7. Atualizar por cima da versão anterior, sem desinstalar")
+if anterior and quem:
+    sh(f"am force-stop {PACOTE}"); abrir(); tela_do_programa(); lista = guardados()
+    ok("há relatórios guardados", lista, len(lista))
+    ok("eles ficam fora da pasta do programa", como_o_app("ls files/dados/resultados") and "No such file" in como_o_app("ls files/app/resultados"))
+    with open("/tmp/relatorios.tar", "wb") as copia:
+        subprocess.run(["adb", "exec-out", f"run-as {PACOTE} tar -C files/dados -cf - resultados"], stdout=copia, timeout=60)
+    adb("uninstall", PACOTE)
+    ok("instala a versão anterior", "Success" in adb("install", "-g", anterior, t=240)); abrir(); tela_do_programa(); sh(f"am force-stop {PACOTE}")
+    adb("push", "/tmp/relatorios.tar", "/data/local/tmp/relatorios.tar"); sh("chmod 644 /data/local/tmp/relatorios.tar")
+    print(como_o_app("mkdir -p files/dados && tar -C files/dados -xf /data/local/tmp/relatorios.tar && touch files/app/marca && ls files files/dados"))
+    antes = como_o_app("cat files/private.version")
+    saida = adb("install", "-r", "-g", apk, t=240); ok("a versão nova instala por cima", "Success" in saida, saida[-200:])
+    quem, demora = abrir(); ok("abre depois de atualizar", quem and tela_do_programa(60), f"{demora:.0f}s")
+    if como_o_app("cat files/private.version") == antes:
+        print("   os dois APKs vêm do mesmo build: aqui o teste finge que o anterior era outro")
+        sh(f"am force-stop {PACOTE}"); como_o_app("echo outra > files/private.version"); quem, _ = abrir(); tela_do_programa()
+    ok("o Android trocou a pasta do programa", "No such file" in como_o_app("ls files/app/marca"))
+    ok(f"é a versão {VERSAO}", quem.get("versao") == VERSAO, quem.get("versao"))
+    depois = guardados(); ok("os relatórios continuam na lista", depois == lista, f"antes {len(lista)}, depois {len(depois)}")
+    ok("e abrem", depois and all(len(pedir(r["url"])) > 20000 for r in depois))
+    foto("depois_de_atualizar")
+elif not anterior:
+    print("não há APK anterior para comparar")
+
+print("\n== 8. Reinstalar num celular com o backup do Google ligado")
+print(sh("bmgr enable true"), "|", sh("bmgr transport com.android.localtransport/.LocalTransport"))
+sh("settings put secure backup_local_transport_parameters is_encrypted=true")
+print(como_o_app("du -sk files files/app files/dados").replace("\n", " | "))
+print("   ", sh(f"bmgr backupnow {PACOTE}", t=240).replace("\n", " | ")[-400:])
+adb("uninstall", PACOTE); ok("reinstala", "Success" in adb("install", "-g", apk, t=240)); time.sleep(8)
+print("    o que o Android devolveu do backup:", como_o_app("ls files").replace("\n", " ") or "nada")
+quem, demora = abrir(); ok("o app abre normalmente", quem and tela_do_programa(60), f"{demora:.0f}s")
+if quem:
+    print("    relatórios que voltaram com o backup:", len(guardados()))
+
+print("\n== 9. Erros registrados pelo Android")
 registro = adb("logcat", "-d", t=60)
 graves = [l for l in registro.splitlines() if re.search(r"FATAL EXCEPTION|Fatal signal|Traceback \(most recent|Error:", l) and re.search(r"python|Python|DEBUG|AndroidRuntime|libc", l)]
 print("\n".join(graves[-25:]) or "nenhum")
