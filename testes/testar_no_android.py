@@ -155,6 +155,7 @@ apk = glob.glob(os.path.join(sys.argv[1], "*.apk"))[0]
 print("APK:", os.path.basename(apk), os.path.getsize(apk), "| esperado: versão", VERSAO)
 print("Android", sh("getprop ro.build.version.release"), "|", sh("getprop ro.product.cpu.abilist"))
 adb("forward", "tcp:18765", "tcp:8765")
+time.sleep(150)  # recém-ligado, o Android virtual passa uns 2 minutos matando programas (até os do Google)
 adb("logcat", "-G", "16M"); adb("logcat", "-c")
 subprocess.Popen("adb logcat -v time > /tmp/registro.txt 2>/dev/null", shell=True)
 
