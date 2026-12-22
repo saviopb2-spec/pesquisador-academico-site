@@ -321,12 +321,12 @@ if anterior and quem:
     ok("instala a versão anterior", "Success" in adb("install", "-g", anterior, t=240)); abrir(); tela_do_programa(); sh(f"am force-stop {PACOTE}")
     adb("push", "/tmp/relatorios.tar", "/data/local/tmp/relatorios.tar"); sh("chmod 644 /data/local/tmp/relatorios.tar")
     print(como_o_app("mkdir -p files/dados && tar -C files/dados -xf /data/local/tmp/relatorios.tar && touch files/app/marca && ls files files/dados"))
-    antes = como_o_app("cat files/private.version")
+    antes = como_o_app("cat files/app/private.version")
     saida = adb("install", "-r", "-g", apk, t=240); ok("a versão nova instala por cima", "Success" in saida, saida[-200:])
     quem, demora = abrir(); ok("abre depois de atualizar", quem and tela_do_programa(60), f"{demora:.0f}s")
-    if como_o_app("cat files/private.version") == antes:
+    if como_o_app("cat files/app/private.version") == antes:
         print("   os dois APKs vêm do mesmo build: aqui o teste finge que o anterior era outro")
-        sh(f"am force-stop {PACOTE}"); como_o_app("echo outra > files/private.version"); quem, _ = abrir(); tela_do_programa()
+        sh(f"am force-stop {PACOTE}"); como_o_app("echo outra > files/app/private.version"); quem, _ = abrir(); tela_do_programa()
     ok("o Android trocou a pasta do programa", "No such file" in como_o_app("ls files/app/marca"))
     ok(f"é a versão {VERSAO}", quem.get("versao") == VERSAO, quem.get("versao"))
     depois = guardados(); ok("os relatórios continuam na lista", depois == lista, f"antes {len(lista)}, depois {len(depois)}")
