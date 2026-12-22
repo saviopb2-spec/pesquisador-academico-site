@@ -12,6 +12,76 @@ on:
       - 'requests/**'
       - '.github/workflows/build-apk.yml'
 
+# Se vier uma mudança nova no meio de um build, cancela o antigo e fica só com o mais recente.
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Ubuntu 22.04: versão mais testada com o Buildozer, evita as mudanças
+    # recentes do Ubuntu mais novo que ainda quebram algumas ferramentas.
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install system packages needed by Buildozer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip \
+            autoconf libtool pkg-config zlib1g-dev libncurses5-dev \
+            libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev automake
+
+      - name: Install Buildozer
+        run: |
+          pip install --upgrade pip
+          pip install buildozer==1.5.0 "cython==0.29.33" virtualenv
+
+      - name: Build APK with Buildozer
+        working-directory: android
+        run: |
+          # O Gradle do Android precisa do Java 17; o Java padrão desta
+          # imagem do GitHub Actions é o 11, então apontamos explicitamente
+          # pro Java 17 que já vem instalado na máquina (JAVA_HOME_17_X64
+          # é uma variável de ambiente que o próprio runner já define).
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          echo "Usando JAVA_HOME=$JAVA_HOME"
+          "$JAVA_HOME/bin/java" -version
+          buildozer -v android debug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pesquisador-academico-apk
+          path: android/bin/*.apk
+
+      - name: Upload full build log (se der erro)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-do-build
+          path: android/.buildozer/android/platform/build-*/build.log
+          if-no-files-found: ignore
+name: Build APK - Pesquisador Acadêmico (Android)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'android/**'
+      - 'main.py'
+      - 'pesquisador.py'
+      - 'anthropic/**'
+      - 'requests/**'
+      - '.github/workflows/build-apk.yml'
+
 jobs:
   build:
     # Ubuntu 22.04: versão mais testada com o Buildozer, evita as mudanças
