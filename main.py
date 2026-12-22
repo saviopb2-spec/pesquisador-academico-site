@@ -9,6 +9,7 @@ alteração) e resolve só o que é diferente no celular. A tela do app é uma
 """
 
 import os
+import pathlib
 import sys
 
 _AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -71,6 +72,13 @@ JANELA_DE_CONFIRMAR = """
 def preparar_para_o_celular():
     pagina_original = pesquisador.pagina_app
     pesquisador.pagina_app = lambda token: pagina_original(token).replace("</head>", JANELA_DE_CONFIRMAR + "</head>", 1)
+
+    # Atualizar o app apaga a pasta do programa inteira, e os relatórios ficam dentro dela. No celular eles passam
+    # para uma pasta ao lado, em que a atualização não mexe.
+    pasta_do_app = os.environ.get("ANDROID_PRIVATE")
+    if pasta_do_app:
+        pesquisador.PASTA_DO_PROGRAMA = pathlib.Path(pasta_do_app, "dados")
+        pesquisador.PASTA_DO_PROGRAMA.mkdir(parents=True, exist_ok=True)
 
     # A tela do app só procura o programa na porta 8765. Sem isto, fechar e abrir o app em menos de um minuto
     # fazia o programa ir para outra porta, e a tela ficava presa em "Loading...".
