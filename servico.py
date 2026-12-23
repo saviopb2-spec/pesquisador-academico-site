@@ -296,6 +296,7 @@ class Acompanhante(threading.Thread):
 
 def lembrar_o_que_houve(app, aviso):
     """O programa ligou de novo: terminou uma pesquisa que a pessoa não viu? O celular fechou o programa no meio de uma?"""
+    aviso.semAviso()  # a pessoa acabou de abrir o app: um aviso que sobrou da vez anterior já não vale
     relatorio = recados.ler("por_ver")
     recados.apagar("por_ver")
     if relatorio and relatorio.startswith("/relatorio/"):
