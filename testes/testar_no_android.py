@@ -3,7 +3,7 @@
 Instala o APK num Android virtual e usa o app como uma pessoa usaria.
 Roda sozinho no GitHub depois de cada build. Não usa chave da IA e não gasta nada.
 """
-import base64, glob, io, json, os, re, subprocess, sys, time, urllib.error, urllib.request
+import base64, glob, gzip, io, json, os, re, subprocess, sys, time, urllib.error, urllib.request, zipfile
 import xml.etree.ElementTree as ET
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -125,7 +125,40 @@ def aviso_do_android():
 
 
 def pid():
+    """Processo da janela do app."""
     return sh(f"pidof {PACOTE}")
+
+
+def pid_programa():
+    """Processo do serviço, onde o programa roda."""
+    return sh(f"pidof {PACOTE}:service_pesquisa")
+
+
+def em_primeiro_plano():
+    return "isForeground=true" in sh(f"dumpsys activity services {PACOTE}")
+
+
+def aviso_na_barra():
+    """O que o app está mostrando na barra de notificações: {título, texto, porcentagem...} ou {}."""
+    for bloco in re.split(r"NotificationRecord\(", sh("dumpsys notification --noredact"))[1:]:
+        if f"pkg={PACOTE} " in bloco[:200]:
+            achado = {n: re.search(r"android\." + c + r"=[^(\n]*\((.*?)\)\s*\n", bloco) for n, c in
+                      (("titulo", "title"), ("texto", "text"), ("inteiro", "bigText"), ("porcento", "progress"))}
+            achado = {n: v.group(1) if v else "" for n, v in achado.items()}
+            achado["canal"] = (re.search(r"channel=(\w+)", bloco) or [0, ""])[1]
+            return achado
+    return {}
+
+
+def fechar_nos_recentes():
+    """Como arrastar o app para fora da lista de aplicativos recentes."""
+    achado = re.search(r"taskId=(\d+): " + re.escape(PACOTE), sh("am stack list"))
+    return achado and sh(f"am stack remove {achado.group(1)}")
+
+
+def movimento():
+    """Quantos pedidos o app já fez à internet de mentira."""
+    return len(internet_falsa.REGISTRO) + internet_falsa.CONTAGEM.get("ia", 0)
 
 
 def pedir(caminho, dados=None, token="", t=60):
@@ -186,7 +219,7 @@ def explicar(linhas=90):
     """Quando o app não abre: mostra o que o Android registrou sobre ele."""
     time.sleep(1)
     todas = open("/tmp/registro.txt", errors="replace").read().splitlines()
-    dele = [l for l in todas if re.search(r"saviopb2|isadoracademico|python|PythonActivity|PythonUtil|AndroidRuntime|DEBUG  |libc  |WebViewLoader|jnius|lowmemory|ndk_translation", l)
+    dele = [l for l in todas if re.search(r"saviopb2|isadoracademico|python|/pesquisa|PythonActivity|PythonUtil|ActivityManager|AndroidRuntime|DEBUG  |libc  |WebViewLoader|jnius|lowmemory|ndk_translation", l)
             and "Could not ping" not in l]
     print("\n".join(["   . " + l[:230] for l in dele[-linhas:]]), flush=True)
 
@@ -221,7 +254,7 @@ foto("pergunta")
 tocar("Não", exato=True, t=5)
 ok("'Não' fecha a pergunta e o app continua", not achar("Encerrar o Pesquisador?") and pid())
 tocar("Encerrar programa"); tocar("Sim", exato=True, t=5); time.sleep(4)
-ok("'Sim' fecha o app", not pid() and PACOTE not in na_frente(), na_frente())
+ok("'Sim' fecha o app e o programa", not pid() and not pid_programa() and PACOTE not in na_frente(), (na_frente(), pid(), pid_programa()))
 ok("sem aviso de erro do Android", not aviso_do_android(), aviso_do_android())
 quem, demora = abrir(60)
 ok("reabre logo em seguida", quem and tela_do_programa(60), f"{demora:.0f}s")
@@ -232,12 +265,37 @@ ok("fecha com o botão voltar e reabre", quem and tela_do_programa(60), f"{demor
 print("\n== 4. Pesquisa completa (internet de mentira, com quedas de conexão)")
 import internet_falsa  # noqa: E402
 porta = internet_falsa.ligar()
-sh(f"am force-stop {PACOTE}")
 open("/tmp/internet_falsa.txt", "w").write(f"http://10.0.2.2:{porta}")
-adb("push", os.path.join(AQUI, "app_com_internet_falsa.py"), "/data/local/tmp/main.py"); adb("push", "/tmp/internet_falsa.txt", "/data/local/tmp/internet_falsa.txt")
-print(sh("chmod 644 /data/local/tmp/main.py /data/local/tmp/internet_falsa.txt; "
-         f"run-as {PACOTE} sh -c 'cd files/app && (test -f main_original.pyc || mv main.pyc main_original.pyc); "
-         "cp /data/local/tmp/main.py /data/local/tmp/internet_falsa.txt . && ls main* internet*'"))
+
+
+def usar_internet_falsa(inatividade=""):
+    """Põe o arranjo de teste dentro do app instalado (no lugar do servico.py, ou do main.py nos APKs antigos)."""
+    sh(f"am force-stop {PACOTE}")
+    open("/tmp/inatividade.txt", "w").write(inatividade)
+    for origem in (os.path.join(AQUI, "app_com_internet_falsa.py"), "/tmp/internet_falsa.txt", "/tmp/inatividade.txt"):
+        adb("push", origem, "/data/local/tmp/")
+    sh("chmod 644 /data/local/tmp/*.py /data/local/tmp/*.txt")
+    parte = "servico" if "servico" in como_o_app("ls files/app") else "main"
+    como_o_app(f"cd files/app && (test -f {parte}_original.pyc || mv {parte}.pyc {parte}_original.pyc); "
+               f"cp /data/local/tmp/app_com_internet_falsa.py {parte}.py; cp /data/local/tmp/internet_falsa.txt /data/local/tmp/inatividade.txt .")
+
+
+def comecar_pesquisa(token):
+    pedir("/api/chave", {"chave": "sk-ant-teste-valida"}, token)
+    return pedir("/api/iniciar", {"perfil": "grupo", "descricao": "Serpentes nas cidades durante a estação chuvosa.", "assuntos": "serpentes em áreas urbanas",
+                                  "exclusoes": "", "ano": "2010", "sem_limite": False, "prioridade_brasil": False, "apenas_portugues": False,
+                                  "fontes_extras": False, "leitura": True}, token)
+
+
+def ver_trabalho(token):
+    try:
+        return pedir("/api/andamento", token=token, t=6).get("trabalho") or {}
+    except Exception as erro:
+        return {"sem_resposta": type(erro).__name__}
+
+
+usar_internet_falsa()
+print(como_o_app("ls files/app | grep -v lib"))
 quem, _ = abrir()
 trabalho = {}
 if ok("liga com a internet de mentira", quem):
@@ -247,6 +305,7 @@ if ok("liga com a internet de mentira", quem):
                                "assuntos": "acidentes com serpentes em áreas urbanas\nmanejo e resgate de serpentes", "exclusoes": "toxinas", "ano": "2010",
                                "sem_limite": False, "prioridade_brasil": False, "apenas_portugues": False, "fontes_extras": True, "leitura": True}, token)
     ok("a pesquisa começa", r.get("ok"), "" if r.get("ok") else r)
+    tocar("Allow", exato=True, t=12)  # na primeira pesquisa o app pede para rodar em segundo plano
     comeco = time.time()
     while time.time() - comeco < 600:
         time.sleep(3)
@@ -286,45 +345,99 @@ if ok("liga com a internet de mentira", quem):
             sh(f"am start -n {TELA}"); time.sleep(2)
             ok("o relatório continua aberto ao voltar", achar("Abrir o trabalho"))
 
-print("\n== 6. Sair do app no meio da pesquisa")
+print("\n== 6. Trabalhar em segundo plano")
+
+
+def dormir():
+    """Tela apagada, fora da tomada e em sono profundo, como um celular esquecido na mesa."""
+    sh("input keyevent 223; sleep 1; dumpsys battery unplug; dumpsys deviceidle enable; dumpsys deviceidle force-idle")
+    return sh("dumpsys deviceidle get deep")
+
+
+def acordar():
+    sh("dumpsys deviceidle unforce; dumpsys battery reset; input keyevent 224; wm dismiss-keyguard; sleep 1")
+
+
+def ver_avisos(nome):
+    sh("cmd statusbar expand-notifications"); time.sleep(2.5); foto(nome)
+
+
 if quem:
-    sh(f"am force-stop {PACOTE}"); abrir(); tela_do_programa(); token = pegar_token()
-    pedir("/api/chave", {"chave": "sk-ant-teste-valida"}, token)
-    internet_falsa.LENTIDAO_IA["s"] = 6.0
-    r = pedir("/api/iniciar", {"perfil": "grupo", "descricao": "Serpentes nas cidades durante a estação chuvosa.", "assuntos": "serpentes em áreas urbanas", "exclusoes": "",
-                               "ano": "2010", "sem_limite": False, "prioridade_brasil": False, "apenas_portugues": False, "fontes_extras": False, "leitura": True}, token)
-    ok("começa outra pesquisa", r.get("ok"), "" if r.get("ok") else r)
-    time.sleep(5); sh("input keyevent 3"); sh("am start -a android.settings.SETTINGS"); comeco = time.time(); parou = None; fim_no_fundo = False
-    while time.time() - comeco < 150:
-        antes = len(internet_falsa.REGISTRO) + internet_falsa.CONTAGEM.get("ia", 0)
-        time.sleep(10)
-        andou = len(internet_falsa.REGISTRO) + internet_falsa.CONTAGEM.get("ia", 0) - antes
-        try:
-            trabalho = pedir("/api/andamento", token=token, t=6).get("trabalho") or {}
-            estado = "terminou" if not trabalho.get("rodando") else "rodando"
-        except Exception as erro:
-            estado = "sem resposta (" + type(erro).__name__ + ")"
-            parou = parou or int(time.time() - comeco)
-        print(f"   {int(time.time() - comeco):3d}s fora do app: {estado}, pedidos à internet nos últimos 10s: {andou}, processo: {pid() or 'nenhum'}", flush=True)
-        if estado == "terminou":
-            fim_no_fundo = True
+    # Instalação sem nenhuma permissão dada: os pedidos aparecem na primeira pesquisa, um de cada vez.
+    adb("uninstall", PACOTE); adb("install", apk, t=240); abrir(); usar_internet_falsa(); abrir(); tela_do_programa(); token = pegar_token()
+    internet_falsa.LENTIDAO_IA["s"] = 15.0
+    r = comecar_pesquisa(token); ok("começa a pesquisa", r.get("ok"), "" if r.get("ok") else r)
+    ok("pede para mostrar avisos", esperar("send you notifications", 20)); foto("pedido_avisos"); tocar("Allow", exato=True, t=5)
+    ok("depois pede para rodar em segundo plano", esperar("run in background", 20) or achar("Let app always")); foto("pedido_segundo_plano"); tocar("Allow", exato=True, t=5); time.sleep(3)
+    ok("o Android guardou as duas permissões", "POST_NOTIFICATIONS: granted=true" in sh(f"dumpsys package {PACOTE}") and PACOTE in sh("dumpsys deviceidle whitelist"))
+    sh(f"am start -n {TELA}"); time.sleep(1)
+    ok("a tela mostra o andamento", esperar("Pesquisando...", 15)); foto("andamento")
+
+    aviso = {}
+    for _ in range(15):
+        aviso = aviso_na_barra()
+        if aviso:
             break
-    ok("a pesquisa continua com o app em segundo plano", fim_no_fundo or not parou, "" if fim_no_fundo or not parou else f"parou de responder aos {parou}s")
-    internet_falsa.LENTIDAO_IA["s"] = 0.0
-    sh(f"am start -n {TELA}"); comeco = time.time(); trabalho = {}
-    while time.time() - comeco < 240:
-        try:
-            trabalho = pedir("/api/andamento", token=token, t=6).get("trabalho") or {}
-            if not trabalho.get("rodando"):
-                break
-        except Exception:
-            pass
+        time.sleep(1)
+    ok("o andamento aparece na barra de notificações", aviso.get("canal") == "andamento" and re.match(r"Pesquisando: \d+%", aviso.get("titulo", "")), aviso)
+    ok("o serviço está em primeiro plano, segurando o processador", em_primeiro_plano() and "pesquisador:pesquisa" in sh("dumpsys power"))
+    ver_avisos("aviso_andamento"); sh("cmd statusbar collapse")
+
+    def continua(nome, segundos=50):
+        antes, aviso_antes = movimento(), aviso_na_barra()
+        time.sleep(segundos)
+        t = ver_trabalho(token)
+        return ok(nome, movimento() > antes and (t.get("rodando") or t.get("mensagem") == "Pronto!"),
+                  f"{movimento() - antes} pedidos à internet em {segundos}s; aviso: {aviso_antes.get('titulo')} -> {aviso_na_barra().get('titulo')}; {t.get('sem_resposta', '')}")
+
+    print("   sono profundo:", dormir())
+    continua("continua com a tela apagada e o celular em sono profundo", 60); acordar()
+    fechar_nos_recentes(); time.sleep(3)
+    ok("fechar o app nos recentes fecha só a janela", not pid() and pid_programa(), f"janela: {pid() or 'fechada'}, programa: {pid_programa() or 'morto'}")
+    continua("continua com o app fechado", 40)
+    abrir(); ok("ao abrir de novo, mostra a pesquisa em andamento", esperar("Pesquisando...", 30)); foto("voltou")
+    sh("input keyevent 3"); sh("am start -a android.settings.SETTINGS"); time.sleep(12); print("   am kill:", sh(f"am kill {PACOTE}") or "feito"); time.sleep(3)
+    ok("o celular limpando a memória não mata a pesquisa", pid_programa(), f"janela: {pid() or 'morta'}, programa: {pid_programa() or 'morto'}")
+    internet_falsa.LENTIDAO_IA["s"] = 0.3
+    fim = time.time() + 180
+    while time.time() < fim and aviso_na_barra().get("canal") != "fim":
+        time.sleep(1)
+    aviso = aviso_na_barra(); ok("avisa quando termina, com o app fora da tela", aviso.get("titulo") == "Pesquisa concluída", aviso)
+    ok("depois de terminar, solta o processador", "pesquisador:pesquisa" not in sh("dumpsys power"))
+    ver_avisos("aviso_fim"); ok("tocar no aviso abre o resultado", tocar("Pesquisa concluída", t=10) and esperar("Pronto!", 40)); foto("resultado"); time.sleep(2)
+    ok("com o resultado na tela, o aviso some", not aviso_na_barra() and not em_primeiro_plano(), aviso_na_barra())
+    fechar_nos_recentes(); time.sleep(5); ok("sem pesquisa, fechar o app encerra tudo", not pid() and not pid_programa(), (pid(), pid_programa()))
+
+    print("   -- o celular mata o programa no meio da pesquisa")
+    abrir(); tela_do_programa(); token = pegar_token(); internet_falsa.LENTIDAO_IA["s"] = 6.0; comecar_pesquisa(token); time.sleep(8)
+    ok("não pede as permissões de novo", not achar("Allow", exato=True) and PACOTE in na_frente(), na_frente())
+    como_o_app(f"kill -9 {pid_programa()}"); ok("com a janela aberta, o programa liga de novo sozinho", esperar("parou no meio", 40)); foto("parou_no_meio")
+    print("   ", [n for n, _, _ in nos() if "parou no meio" in n][:1])
+
+    print("   -- muito tempo depois de terminar (o programa se desliga sozinho)")
+    usar_internet_falsa("40"); abrir(); tela_do_programa(); token = pegar_token(); internet_falsa.LENTIDAO_IA["s"] = 0.3; comecar_pesquisa(token); time.sleep(1)
+    fechar_nos_recentes(); fim = time.time() + 240
+    while time.time() < fim and pid_programa():
         time.sleep(3)
-    ok("ao voltar, a pesquisa termina", trabalho.get("mensagem") == "Pronto!" and not trabalho.get("erro"), trabalho.get("erro") or f"{time.time() - comeco:.0f}s depois de voltar")
+    aviso = aviso_na_barra(); ok("o programa se desligou e o aviso continua na barra", not pid_programa() and aviso.get("titulo") == "Pesquisa concluída", (pid_programa(), aviso))
+    sh("cmd statusbar expand-notifications"); time.sleep(2); ok("tocar no aviso oferece o relatório", tocar("Pesquisa concluída", t=10) and esperar("Ver o relatório", 60)); foto("ver_relatorio")
+    ok("o relatório abre", tocar("Ver o relatório") and (time.sleep(4) or not achar("Conferir chave"))); foto("relatorio_pelo_aviso")
+    internet_falsa.LENTIDAO_IA["s"] = 0.0
+
+if anterior and quem and b"servico" not in gzip.decompress(zipfile.ZipFile(anterior).read("assets/private.tar")):
+    print("   -- só para comparar: o APK publicado hoje, na mesma situação (não conta como falha)")
+    adb("uninstall", PACOTE); adb("install", "-g", anterior, t=240); abrir(); usar_internet_falsa(); abrir(); tela_do_programa(); token = pegar_token()
+    internet_falsa.LENTIDAO_IA["s"] = 15.0; comecar_pesquisa(token); time.sleep(10); print("   sono profundo:", dormir()); antes = movimento(); time.sleep(60)
+    print(f"   COMPARAÇÃO | tela apagada e sono profundo: {movimento() - antes} pedidos à internet em 60s |", {k: v for k, v in ver_trabalho(token).items() if k in ("rodando", "erro", "sem_resposta")}); acordar()
+    sh("am start -a android.settings.SETTINGS"); time.sleep(12); sh(f"am kill {PACOTE}"); time.sleep(2); print("   COMPARAÇÃO | depois de o celular limpar a memória: processo", pid() or "morto (a pesquisa se perdeu)")
+    internet_falsa.LENTIDAO_IA["s"] = 0.0; adb("uninstall", PACOTE); adb("install", "-g", apk, t=240); abrir()
 
 print("\n== 7. Atualizar por cima da versão anterior, sem desinstalar")
 if anterior and quem:
-    sh(f"am force-stop {PACOTE}"); abrir(); tela_do_programa(); lista = guardados()
+    usar_internet_falsa(); abrir(); tela_do_programa(); token = pegar_token(); comecar_pesquisa(token); fim = time.time() + 180
+    while time.time() < fim and ver_trabalho(token).get("rodando"):
+        time.sleep(2)
+    lista = guardados()
     ok("há relatórios guardados", lista, len(lista))
     ok("eles ficam fora da pasta do programa", como_o_app("ls files/dados/resultados") and "No such file" in como_o_app("ls files/app/resultados"))
     with open("/tmp/relatorios.tar", "wb") as copia:
@@ -362,6 +475,6 @@ print("\n== 9. Erros registrados pelo Android")
 registro = adb("logcat", "-d", t=60)
 graves = [l for l in registro.splitlines() if re.search(r"FATAL EXCEPTION|Fatal signal|Traceback \(most recent|Error:", l) and re.search(r"python|Python|DEBUG|AndroidRuntime|libc", l)]
 print("\n".join(graves[-25:]) or "nenhum")
-print("\n".join([l for l in registro.splitlines() if " python " in l or "python  :" in l][-25:]))
+print("\n".join([l for l in registro.splitlines() if re.search(r" (python|pesquisa) *:", l)][-30:]))
 print(f"\nRESUMO: {len(falhas)} falha(s)", falhas)
 sys.exit(1 if falhas else 0)
