@@ -3,7 +3,7 @@
 Instala o APK num Android virtual e usa o app como uma pessoa usaria.
 Roda sozinho no GitHub depois de cada build. Não usa chave da IA e não gasta nada.
 """
-import base64, glob, gzip, io, json, os, re, subprocess, sys, time, urllib.error, urllib.request, zipfile
+import base64, glob, io, json, os, re, subprocess, sys, time, urllib.error, urllib.request
 import xml.etree.ElementTree as ET
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -156,6 +156,10 @@ def fechar_nos_recentes():
     return achado and sh(f"am stack remove {achado.group(1)}")
 
 
+def segurando_processador():
+    return bool(re.search(r"PARTIAL_WAKE_LOCK\s+'pesquisador:pesquisa'", sh("dumpsys power")))
+
+
 def movimento():
     """Quantos pedidos o app já fez à internet de mentira."""
     return len(internet_falsa.REGISTRO) + internet_falsa.CONTAGEM.get("ia", 0)
@@ -184,6 +188,8 @@ def abrir(t=120):
         except Exception:
             pass
         time.sleep(0.5)
+    print("   o programa não ligou. Na frente:", na_frente(), "|", sh("dumpsys power | grep mWakefulness="), flush=True)
+    explicar(40)
     return {}, time.time() - comeco
 
 
@@ -201,6 +207,7 @@ anterior = (glob.glob(os.path.join(sys.argv[1], "anterior", "*.apk")) or [""])[0
 print("APK:", os.path.basename(apk), os.path.getsize(apk), "| esperado: versão", VERSAO, "| anterior:", anterior or "nenhum")
 print("Android", sh("getprop ro.build.version.release"), "|", sh("getprop ro.product.cpu.abilist"))
 adb("forward", "tcp:18765", "tcp:8765")
+sh("svc power stayon true; settings put system screen_off_timeout 1800000")  # a tela só apaga quando o teste manda
 time.sleep(150)  # recém-ligado, o Android virtual passa uns 2 minutos matando programas (até os do Google)
 adb("logcat", "-G", "16M"); adb("logcat", "-c")
 subprocess.Popen("adb logcat -v time > /tmp/registro.txt 2>/dev/null", shell=True)
@@ -269,15 +276,14 @@ open("/tmp/internet_falsa.txt", "w").write(f"http://10.0.2.2:{porta}")
 
 
 def usar_internet_falsa(inatividade=""):
-    """Põe o arranjo de teste dentro do app instalado (no lugar do servico.py, ou do main.py nos APKs antigos)."""
+    """Põe o arranjo de teste dentro do app instalado, no lugar do servico.py."""
     sh(f"am force-stop {PACOTE}")
     open("/tmp/inatividade.txt", "w").write(inatividade)
     for origem in (os.path.join(AQUI, "app_com_internet_falsa.py"), "/tmp/internet_falsa.txt", "/tmp/inatividade.txt"):
         adb("push", origem, "/data/local/tmp/")
     sh("chmod 644 /data/local/tmp/*.py /data/local/tmp/*.txt")
-    parte = "servico" if "servico" in como_o_app("ls files/app") else "main"
-    como_o_app(f"cd files/app && (test -f {parte}_original.pyc || mv {parte}.pyc {parte}_original.pyc); "
-               f"cp /data/local/tmp/app_com_internet_falsa.py {parte}.py; cp /data/local/tmp/internet_falsa.txt /data/local/tmp/inatividade.txt .")
+    como_o_app("cd files/app && (test -f servico_original.pyc || mv servico.pyc servico_original.pyc); "
+               "cp /data/local/tmp/app_com_internet_falsa.py servico.py; cp /data/local/tmp/internet_falsa.txt /data/local/tmp/inatividade.txt .")
 
 
 def comecar_pesquisa(token):
@@ -370,8 +376,9 @@ if quem:
     ok("pede para mostrar avisos", esperar("send you notifications", 20)); foto("pedido_avisos"); tocar("Allow", exato=True, t=5)
     ok("depois pede para rodar em segundo plano", esperar("run in background", 20) or achar("Let app always")); foto("pedido_segundo_plano"); tocar("Allow", exato=True, t=5); time.sleep(3)
     ok("o Android guardou as duas permissões", "POST_NOTIFICATIONS: granted=true" in sh(f"dumpsys package {PACOTE}") and PACOTE in sh("dumpsys deviceidle whitelist"))
-    sh(f"am start -n {TELA}"); time.sleep(1)
-    ok("a tela mostra o andamento", esperar("Pesquisando...", 15)); foto("andamento")
+    # O teste começou a pesquisa por fora da página: ao sair do app e voltar, ela percebe e mostra o andamento.
+    sh("input keyevent 3"); time.sleep(3); sh(f"am start -n {TELA}")
+    ok("ao voltar para o app, a tela mostra o andamento", esperar("Pesquisando...", 20)); foto("andamento")
 
     aviso = {}
     for _ in range(15):
@@ -380,7 +387,7 @@ if quem:
             break
         time.sleep(1)
     ok("o andamento aparece na barra de notificações", aviso.get("canal") == "andamento" and re.match(r"Pesquisando: \d+%", aviso.get("titulo", "")), aviso)
-    ok("o serviço está em primeiro plano, segurando o processador", em_primeiro_plano() and "pesquisador:pesquisa" in sh("dumpsys power"))
+    ok("o serviço está em primeiro plano, segurando o processador", em_primeiro_plano() and segurando_processador())
     ver_avisos("aviso_andamento"); sh("cmd statusbar collapse")
 
     def continua(nome, segundos=50):
@@ -392,6 +399,7 @@ if quem:
 
     print("   sono profundo:", dormir())
     continua("continua com a tela apagada e o celular em sono profundo", 60); acordar()
+    ok("ao acender a tela, a página continua acompanhando", esperar("Pesquisando...", 20) and not achar("Não consegui falar")); foto("tela_acesa")
     fechar_nos_recentes(); time.sleep(3)
     ok("fechar o app nos recentes fecha só a janela", not pid() and pid_programa(), f"janela: {pid() or 'fechada'}, programa: {pid_programa() or 'morto'}")
     continua("continua com o app fechado", 40)
@@ -403,7 +411,7 @@ if quem:
     while time.time() < fim and aviso_na_barra().get("canal") != "fim":
         time.sleep(1)
     aviso = aviso_na_barra(); ok("avisa quando termina, com o app fora da tela", aviso.get("titulo") == "Pesquisa concluída", aviso)
-    ok("depois de terminar, solta o processador", "pesquisador:pesquisa" not in sh("dumpsys power"))
+    ok("depois de terminar, solta o processador", not segurando_processador())
     ver_avisos("aviso_fim"); ok("tocar no aviso abre o resultado", tocar("Pesquisa concluída", t=10) and esperar("Pronto!", 40)); foto("resultado"); time.sleep(2)
     ok("com o resultado na tela, o aviso some", not aviso_na_barra() and not em_primeiro_plano(), aviso_na_barra())
     fechar_nos_recentes(); time.sleep(5); ok("sem pesquisa, fechar o app encerra tudo", not pid() and not pid_programa(), (pid(), pid_programa()))
@@ -413,6 +421,7 @@ if quem:
     ok("não pede as permissões de novo", not achar("Allow", exato=True) and PACOTE in na_frente(), na_frente())
     como_o_app(f"kill -9 {pid_programa()}"); ok("com a janela aberta, o programa liga de novo sozinho", esperar("parou no meio", 40)); foto("parou_no_meio")
     print("   ", [n for n, _, _ in nos() if "parou no meio" in n][:1])
+    ok("não sobra um aviso de pesquisa que já não existe", not aviso_na_barra() and not em_primeiro_plano(), aviso_na_barra())
 
     print("   -- muito tempo depois de terminar (o programa se desliga sozinho)")
     usar_internet_falsa("40"); abrir(); tela_do_programa(); token = pegar_token(); internet_falsa.LENTIDAO_IA["s"] = 0.3; comecar_pesquisa(token); time.sleep(1)
@@ -421,16 +430,9 @@ if quem:
         time.sleep(3)
     aviso = aviso_na_barra(); ok("o programa se desligou e o aviso continua na barra", not pid_programa() and aviso.get("titulo") == "Pesquisa concluída", (pid_programa(), aviso))
     sh("cmd statusbar expand-notifications"); time.sleep(2); ok("tocar no aviso oferece o relatório", tocar("Pesquisa concluída", t=10) and esperar("Ver o relatório", 60)); foto("ver_relatorio")
+    ok("e o aviso sai da barra", not aviso_na_barra(), aviso_na_barra())
     ok("o relatório abre", tocar("Ver o relatório") and (time.sleep(4) or not achar("Conferir chave"))); foto("relatorio_pelo_aviso")
     internet_falsa.LENTIDAO_IA["s"] = 0.0
-
-if anterior and quem and b"servico" not in gzip.decompress(zipfile.ZipFile(anterior).read("assets/private.tar")):
-    print("   -- só para comparar: o APK publicado hoje, na mesma situação (não conta como falha)")
-    adb("uninstall", PACOTE); adb("install", "-g", anterior, t=240); abrir(); usar_internet_falsa(); abrir(); tela_do_programa(); token = pegar_token()
-    internet_falsa.LENTIDAO_IA["s"] = 15.0; comecar_pesquisa(token); time.sleep(10); print("   sono profundo:", dormir()); antes = movimento(); time.sleep(60)
-    print(f"   COMPARAÇÃO | tela apagada e sono profundo: {movimento() - antes} pedidos à internet em 60s |", {k: v for k, v in ver_trabalho(token).items() if k in ("rodando", "erro", "sem_resposta")}); acordar()
-    sh("am start -a android.settings.SETTINGS"); time.sleep(12); sh(f"am kill {PACOTE}"); time.sleep(2); print("   COMPARAÇÃO | depois de o celular limpar a memória: processo", pid() or "morto (a pesquisa se perdeu)")
-    internet_falsa.LENTIDAO_IA["s"] = 0.0; adb("uninstall", PACOTE); adb("install", "-g", apk, t=240); abrir()
 
 print("\n== 7. Atualizar por cima da versão anterior, sem desinstalar")
 if anterior and quem:
