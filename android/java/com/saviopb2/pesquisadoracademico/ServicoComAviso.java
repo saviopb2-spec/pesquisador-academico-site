@@ -27,7 +27,7 @@ public class ServicoComAviso extends PythonService {
     private static final String CANAL_ANDAMENTO = "andamento";
     private static final String CANAL_FIM = "fim";
     private static final long LIMITE_ACORDADO = 60 * 60 * 1000L; // renovado a cada mudança no aviso
-    static final int AVISO = 1;
+    private static final int AVISO = 1;
 
     private volatile boolean emPrimeiroPlano = false;
     private PowerManager.WakeLock processador;
