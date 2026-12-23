@@ -7,6 +7,8 @@ on:
     paths:
       - 'android/**'
       - 'main.py'
+      - 'servico.py'
+      - 'recados.py'
       - 'pesquisador.py'
       - 'anthropic/**'
       - 'requests/**'
