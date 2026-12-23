@@ -5,6 +5,7 @@ Recados entre a janela do app (main.py) e o programa (servico.py), que rodam em 
 pesquisando  há uma pesquisa rodando (guarda o formulário, para o caso de o celular fechar o programa no meio)
 por_ver      a pesquisa terminou e a pessoa ainda não voltou ao app (guarda o endereço do relatório)
 encerrar     a pessoa tocou em "Encerrar programa"
+ja_pedi_...  a janela já fez este pedido de permissão (para não repetir a cada pesquisa)
 
 Ficam na pasta que o backup do Google não copia: num celular novo, eles não fariam sentido.
 """
