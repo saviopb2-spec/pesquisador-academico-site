@@ -427,6 +427,7 @@ if quem:
     ver_avisos("aviso_fim"); ok("tocar no aviso abre o resultado", tocar("Pesquisa concluída", t=10) and esperar("Pronto!", 40)); foto("resultado"); time.sleep(2)
     ok("com o resultado na tela, o aviso some", not aviso_na_barra() and not em_primeiro_plano(), aviso_na_barra())
     fechar_nos_recentes(); levou = tudo_fechado(); ok("sem pesquisa, fechar o app encerra tudo", levou is not None, (f"{levou}s", pid(), pid_programa()))
+    time.sleep(5)  # o Android 14 ainda fecha o que abrir até 1 segundo depois de o app sair dos recentes
 
     print("   -- o celular mata o programa no meio da pesquisa")
     abrir(); tela_do_programa(); token = pegar_token(); internet_falsa.LENTIDAO_IA["s"] = 6.0; comecar_pesquisa(token); time.sleep(8)
