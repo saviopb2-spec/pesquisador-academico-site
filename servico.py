@@ -308,6 +308,7 @@ def lembrar_o_que_houve(app, aviso):
     recados.apagar("pesquisando")
     if not parada:
         return
+    recados.apagar("ja_pedi_segundo_plano")  # se a pessoa não tinha permitido, a próxima pesquisa pergunta de novo
     app.ultima_pesquisa = parada.get("pesquisa")
     codigo, _, _descricao = aviso.motivoDoFim(int(parada.get("inicio") or 0)).partition("|")
     motivo = f" (motivo: {MOTIVOS.get(int(codigo), 'outro')}, código {codigo})" if codigo.isdigit() else ""
