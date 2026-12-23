@@ -1,102 +1,115 @@
 # -*- coding: utf-8 -*-
 """
-Ponto de entrada da versão Android (app) do Pesquisador Acadêmico.
-====================================================================
+A janela do app Android do Pesquisador Acadêmico.
+=================================================
 
-Este arquivo liga o mesmo programa de sempre (pesquisador.py, sem nenhuma
-alteração) e resolve só o que é diferente no celular. A tela do app é uma
-"WebView": um navegador simples, embutido, que abre http://127.0.0.1:8765/.
+O programa em si (pesquisador.py) roda em servico.py, num serviço separado, que continua trabalhando quando esta
+janela some: tela apagada, outro aplicativo na frente ou app fechado na lista de recentes. Este arquivo só cuida da
+janela: liga o serviço, liga de novo se ele cair, faz os pedidos de permissão e fecha tudo quando a pessoa encerra.
 """
 
 import os
-import pathlib
+import socket
 import sys
+import time
 
 _AQUI = os.path.dirname(os.path.abspath(__file__))
 if _AQUI not in sys.path:
     sys.path.insert(0, _AQUI)
 
-import pesquisador  # noqa: E402  (usa os substitutos de "anthropic" e "requests" desta mesma pasta)
+import recados  # noqa: E402
 
-# A WebView ignora window.confirm(): sem isto, "Encerrar programa", "Voltar ao início", "Ver exemplo" e
-# "Limpar" não respondem. Aqui a pergunta aparece dentro da própria página. O "Sim" clica de novo no mesmo
-# botão, já com a resposta dada (no programa, a pergunta é sempre a primeira coisa que o clique faz).
-JANELA_DE_CONFIRMAR = """
-<style>
-.janela-confirmar{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.55);z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px}
-.janela-confirmar>div{background:var(--cartao);color:var(--texto);border:1px solid var(--borda);border-radius:14px;padding:20px 22px;max-width:420px;width:100%}
-.janela-confirmar p{margin:0 0 18px}
-.janela-confirmar .respostas{display:flex;gap:10px;justify-content:flex-end}
-.janela-confirmar button{padding:10px 24px}
-</style>
-<script>
-(function(){
-  'use strict';
-  var clicado = null, respondida = null;
-  document.addEventListener('click', function(ev){
-    var b = ev.target.closest ? ev.target.closest('button,a,input,summary') : null;
-    if (b && !b.closest('.janela-confirmar')) { clicado = b; }
-  }, true);
-  function criar(tipo, classe, texto){
-    var e = document.createElement(tipo); e.className = classe || ''; e.textContent = texto || ''; return e;
-  }
-  function perguntar(texto, botao){
-    var aberta = document.querySelector('.janela-confirmar');
-    if (aberta) { aberta.remove(); }
-    var fundo = criar('div', 'janela-confirmar'), caixa = criar('div'), respostas = criar('div', 'respostas'),
-        nao = criar('button', '', 'Não'), sim = criar('button', 'principal', 'Sim');
-    nao.type = sim.type = 'button';
-    caixa.setAttribute('role', 'alertdialog'); caixa.setAttribute('aria-modal', 'true'); caixa.setAttribute('aria-label', texto);
-    nao.addEventListener('click', function(){ fundo.remove(); });
-    sim.addEventListener('click', function(){
-      fundo.remove();
-      respondida = texto;
-      try { botao.click(); } finally { respondida = null; }
-    });
-    respostas.appendChild(nao); respostas.appendChild(sim);
-    caixa.appendChild(criar('p', '', texto)); caixa.appendChild(respostas);
-    fundo.appendChild(caixa); document.body.appendChild(fundo);
-    nao.focus();
-  }
-  window.confirm = function(texto){
-    texto = String(texto);
-    if (respondida === texto) { return true; }
-    if (clicado) { perguntar(texto, clicado); }
-    return false;
-  };
-})();
-</script>
-"""
+PACOTE = "com.saviopb2.pesquisadoracademico"
+SERVICO = PACOTE + ".ServicePesquisa"
+PORTA = 8765
 
 
-def preparar_para_o_celular():
-    pagina_original = pesquisador.pagina_app
-    pesquisador.pagina_app = lambda token: pagina_original(token).replace("</head>", JANELA_DE_CONFIRMAR + "</head>", 1)
-
-    # Atualizar o app apaga a pasta do programa inteira, e os relatórios ficam dentro dela. No celular eles passam
-    # para uma pasta ao lado, em que a atualização não mexe.
-    pasta_do_app = os.environ.get("ANDROID_PRIVATE")
-    if pasta_do_app:
-        pesquisador.PASTA_DO_PROGRAMA = pathlib.Path(pasta_do_app, "dados")
-        pesquisador.PASTA_DO_PROGRAMA.mkdir(parents=True, exist_ok=True)
-
-    # A tela do app só procura o programa na porta 8765. Sem isto, fechar e abrir o app em menos de um minuto
-    # fazia o programa ir para outra porta, e a tela ficava presa em "Loading...".
-    pesquisador.ServidorLocal.allow_reuse_address = True
-
-    # Artigos e PDFs abrem no navegador do celular, como no computador: a WebView não mostra PDF, e abrir um
-    # site por cima da página do programa faria perder o que estava nela.
+def programa_ligado():
     try:
+        socket.create_connection(("127.0.0.1", PORTA), 1).close()
+        return True
+    except OSError:
+        return False
+
+
+class JanelaDoApp:
+    def __init__(self):
         from jnius import autoclass
 
-        autoclass("org.kivy.android.PythonActivity").mOpenExternalLinksInBrowser = True
-    except Exception as erro:
-        print("Os links vão abrir dentro do app:", erro)
+        self.atividade = autoclass("org.kivy.android.PythonActivity")
+        self.tela = self.atividade.mActivity
+        self.servico = autoclass(SERVICO)
+        self.android = autoclass(PACOTE + ".Janela")
+        # Artigos e PDFs abrem no navegador do celular, como no computador: a WebView não mostra PDF, e abrir um
+        # site por cima da página do programa faria perder o que estava nela.
+        self.atividade.mOpenExternalLinksInBrowser = True
+        self.pedidos = os.path.join(self.tela.getNoBackupFilesDir().getAbsolutePath(), "ja_pedi_")
+
+    def ligar_programa(self):
+        """Pode ser chamado à vontade: se o programa já está ligado (ou ligando), o Android não faz nada."""
+        try:
+            self.servico.start(self.tela, "")
+            self.android.prender(self.tela, SERVICO)
+        except Exception as erro:  # o app saiu da tela neste instante: tenta de novo quando ele voltar
+            print("O serviço não ligou agora:", erro)
+
+    def na_frente(self):
+        return bool(self.tela.hasWindowFocus())
+
+    def primeira_vez(self, pedido):
+        if os.path.exists(self.pedidos + pedido):
+            return False
+        open(self.pedidos + pedido, "w").close()
+        return True
+
+    def pedir_permissoes(self):
+        """Na primeira pesquisa: mostrar avisos (Android 13 ou mais novo) e trabalhar em segundo plano sem restrição."""
+        if not self.na_frente():
+            return
+        if not self.android.avisosPermitidos(self.tela) and self.primeira_vez("avisos"):
+            self.android.pedirAvisos(self.tela)
+        elif not self.android.semRestricao(self.tela) and self.primeira_vez("segundo_plano"):
+            self.android.pedirSemRestricao(self.tela)
+        else:
+            return
+        # Uma pergunta por vez: espera esta aparecer (a janela perde a frente) e a pessoa responder.
+        for frente, prazo in ((False, 5), (True, 600)):
+            fim = time.monotonic() + prazo
+            while self.na_frente() != frente and time.monotonic() < fim:
+                time.sleep(0.3)
+
+    def cuidar(self):
+        recados.apagar("encerrar")
+        self.ligar_programa()
+        tentativa = time.monotonic()
+        ligado = caiu = False
+        while True:
+            time.sleep(1 if self.na_frente() else 3)
+            if programa_ligado():
+                if caiu:  # é outro programa agora: a página antiga não fala com ele
+                    self.atividade.loadUrl(f"http://127.0.0.1:{PORTA}/")
+                ligado, caiu = True, False
+                if recados.ler("pesquisando") is not None:
+                    self.pedir_permissoes()
+                continue
+            if recados.ler("encerrar") is not None:
+                recados.apagar("encerrar")
+                self.android.fechar(self.tela)
+                time.sleep(0.5)
+                os._exit(0)
+            caiu = ligado
+            # Religar só com a janela na frente: fora dela o Android não deixa, e não haveria para quem mostrar.
+            if self.na_frente() and time.monotonic() - tentativa > 2:
+                tentativa = time.monotonic()
+                self.ligar_programa()
 
 
 if __name__ == "__main__":
-    preparar_para_o_celular()
     try:
-        pesquisador.main(argv=[])
-    finally:
-        os._exit(0)  # "Encerrar programa" fecha o app na hora
+        janela = JanelaDoApp()
+    except Exception as erro:  # no computador (testes) não há Android: o programa roda aqui mesmo
+        print("Sem o serviço do Android:", type(erro).__name__, erro)
+        import servico
+
+        servico.principal()
+    janela.cuidar()
