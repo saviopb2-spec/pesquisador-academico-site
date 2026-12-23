@@ -75,13 +75,11 @@ public class ServicoComAviso extends PythonService {
         avisos().notify(AVISO, b.build());
     }
 
-    /** Nada para mostrar: tira o aviso. */
+    /** Nada para mostrar: tira o aviso, até o que tenha sobrado de quando o celular fechou o programa. */
     public synchronized void semAviso() {
         soltarCelular();
-        if (emPrimeiroPlano) {
-            stopForeground(STOP_FOREGROUND_REMOVE);
-            emPrimeiroPlano = false;
-        }
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        emPrimeiroPlano = false;
         avisos().cancel(AVISO);
     }
 
