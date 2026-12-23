@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ícone do aviso na barra de notificações: uma página com uma lupa. O Android usa só o contorno, em branco. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M18,8.5 L18,4.5 C18,3.7 17.3,3 16.5,3 L5.5,3 C4.7,3 4,3.7 4,4.5 L4,18.5 C4,19.3 4.7,20 5.5,20 L9,20"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M7.5,7.5 L14.5,7.5 M7.5,11 L10,11"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M14.5,11 A3.8,3.8 0 1,1 14.49,11 Z M17.4,17.4 L21,21"
+        android:strokeWidth="1.9"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+</vector>
