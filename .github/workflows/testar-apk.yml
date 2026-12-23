@@ -4,9 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       publicar:
-        description: Colocar no link público de download, se passar nos testes
-        type: boolean
-        default: false
+        description: Se passar em todos os testes, publicar em
+        type: choice
+        options: [nenhum lugar, link de teste, link oficial]
+        default: nenhum lugar
   workflow_run:
     workflows: ["Build APK - Pesquisador Acadêmico (Android)"]
     types: [completed]
@@ -22,7 +23,7 @@ permissions:
 
 # Um teste novo cancela o que estava rodando. Uma publicação nunca é cancelada por um teste.
 concurrency:
-  group: testar-apk-${{ inputs.publicar && 'publicar' || 'teste' }}
+  group: testar-apk-${{ startsWith(inputs.publicar, 'link') && 'publicar' || 'teste' }}
   cancel-in-progress: true
 
 env:
@@ -77,7 +78,7 @@ jobs:
         id: assinar
         env:
           ASSINATURA: ${{ secrets.ASSINATURA_APK }}
-          PUBLICAR: ${{ inputs.publicar }}
+          PUBLICAR: ${{ startsWith(inputs.publicar, 'link') }}
         run: |
           CHAVE="$RUNNER_TEMP/app.keystore"
           trap 'rm -f "$CHAVE"' EXIT
@@ -167,14 +168,17 @@ jobs:
           script: python3 testes/testar_no_android.py apk
 
   publicar:
-    name: Publicar no link de download
+    name: Publicar
     needs: [assinar, android]
-    if: inputs.publicar && needs.assinar.outputs.fixa == 'sim'
+    if: startsWith(inputs.publicar, 'link') && needs.assinar.outputs.fixa == 'sim'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+    env:
+      APK: apk/novo/pesquisador-academico.apk
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: apk-assinado
@@ -184,34 +188,40 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          ONDE: ${{ inputs.publicar }}
           VERSAO: ${{ needs.assinar.outputs.versao }}
           COMMIT: ${{ needs.assinar.outputs.commit }}
         run: |
-          APK=apk/novo/pesquisador-academico.apk
-          TITULO="Pesquisador Acadêmico $VERSAO para Android"
-          cat > notas.md <<'FIM'
-          Aplicativo do Pesquisador Acadêmico para celular Android (versão 7 ou mais nova).
-
-          **Para instalar:** toque em **pesquisador-academico.apk**, logo abaixo, abra o arquivo baixado e confirme a instalação.
-
-          **Para atualizar:** faça a mesma coisa, por cima do app que já está no celular. Os relatórios salvos continuam nele.
-
-          Cada pessoa usa a própria chave da IA, a mesma do programa do computador.
-          FIM
-          if gh release view "v$VERSAO" > /dev/null 2>&1; then
-            gh release upload "v$VERSAO" "$APK" --clobber
-            gh release edit "v$VERSAO" --title "$TITULO" --notes-file notas.md --latest
+          criar() { gh release create "$ETIQUETA" "$APK" --title "$TITULO" --notes-file notas.md "$@"; }
+          if [ "$ONDE" = "link de teste" ]; then
+            ETIQUETA=teste
+            TITULO="Versão de teste"
+            echo "Versão de teste do app, para conferir antes de ir para o link oficial." > notas.md
+            echo "LINK=https://github.com/$GH_REPO/releases/download/teste/pesquisador-academico.apk" >> "$GITHUB_ENV"
+            if gh release view teste > /dev/null 2>&1; then
+              gh release upload teste "$APK" --clobber
+            else
+              criar --prerelease --target "$COMMIT" || criar --prerelease
+            fi
           else
-            criar() { gh release create "v$VERSAO" "$APK" --title "$TITULO" --notes-file notas.md --latest "$@"; }
+            # Cada publicação ganha a própria página. Se a nova der problema, a anterior continua guardada.
+            ETIQUETA="v$VERSAO"
+            NUMERO=1
+            while gh release view "$ETIQUETA" > /dev/null 2>&1; do
+              NUMERO=$((NUMERO + 1))
+              ETIQUETA="v$VERSAO-$NUMERO"
+            done
+            TITULO="Pesquisador Acadêmico $VERSAO para Android"
+            cp android/novidades.md notas.md
+            echo "LINK=https://github.com/$GH_REPO/releases/latest/download/pesquisador-academico.apk" >> "$GITHUB_ENV"
             # O GitHub pode recusar um commit que mexeu nos roteiros desta pasta. Aí a versão fica no commit mais novo.
-            criar --target "$COMMIT" || criar
+            criar --latest --target "$COMMIT" || criar --latest
           fi
 
       - name: Conferir o link como qualquer pessoa, sem login
         run: |
-          LINK="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/pesquisador-academico.apk"
           for VEZ in 1 2 3 4 5 6 7 8; do
-            if curl -fsSL -o baixado.apk "$LINK" && cmp baixado.apk apk/novo/pesquisador-academico.apk; then
+            if curl -fsSL -o baixado.apk "$LINK" && cmp baixado.apk "$APK"; then
               echo "::notice::O link entrega o APK testado: $LINK"
               exit 0
             fi
