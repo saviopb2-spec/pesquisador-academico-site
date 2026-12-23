@@ -156,6 +156,16 @@ def fechar_nos_recentes():
     return achado and sh(f"am stack remove {achado.group(1)}")
 
 
+def tudo_fechado(t=20):
+    """Espera a janela e o programa terminarem. Devolve quantos segundos levou, ou None se algum continuou."""
+    comeco = time.time()
+    while time.time() - comeco < t:
+        if not pid() and not pid_programa():
+            return round(time.time() - comeco, 1)
+        time.sleep(0.5)
+    return None
+
+
 def segurando_processador():
     return bool(re.search(r"PARTIAL_WAKE_LOCK\s+'pesquisador:pesquisa'", sh("dumpsys power")))
 
@@ -260,8 +270,10 @@ ok("aparece a pergunta", esperar("Encerrar o Pesquisador?", 8))
 foto("pergunta")
 tocar("Não", exato=True, t=5)
 ok("'Não' fecha a pergunta e o app continua", not achar("Encerrar o Pesquisador?") and pid())
-tocar("Encerrar programa"); tocar("Sim", exato=True, t=5); time.sleep(4)
-ok("'Sim' fecha o app e o programa", not pid() and not pid_programa() and PACOTE not in na_frente(), (na_frente(), pid(), pid_programa()))
+desde = os.path.getsize("/tmp/registro.txt"); tocar("Encerrar programa"); tocar("Sim", exato=True, t=5); levou = tudo_fechado()
+ok("'Sim' fecha o app e o programa", levou is not None and PACOTE not in na_frente(), (f"{levou}s", na_frente(), pid(), pid_programa()))
+print("\n".join("   . " + l[6:190] for l in open("/tmp/registro.txt", "rb").read()[desde:].decode(errors="replace").splitlines()
+                if PACOTE in l and re.search(r"Start proc|Scheduling restart|has died|Killing", l)))
 ok("sem aviso de erro do Android", not aviso_do_android(), aviso_do_android())
 quem, demora = abrir(60)
 ok("reabre logo em seguida", quem and tela_do_programa(60), f"{demora:.0f}s")
@@ -414,7 +426,7 @@ if quem:
     ok("depois de terminar, solta o processador", not segurando_processador())
     ver_avisos("aviso_fim"); ok("tocar no aviso abre o resultado", tocar("Pesquisa concluída", t=10) and esperar("Pronto!", 40)); foto("resultado"); time.sleep(2)
     ok("com o resultado na tela, o aviso some", not aviso_na_barra() and not em_primeiro_plano(), aviso_na_barra())
-    fechar_nos_recentes(); time.sleep(5); ok("sem pesquisa, fechar o app encerra tudo", not pid() and not pid_programa(), (pid(), pid_programa()))
+    fechar_nos_recentes(); levou = tudo_fechado(); ok("sem pesquisa, fechar o app encerra tudo", levou is not None, (f"{levou}s", pid(), pid_programa()))
 
     print("   -- o celular mata o programa no meio da pesquisa")
     abrir(); tela_do_programa(); token = pegar_token(); internet_falsa.LENTIDAO_IA["s"] = 6.0; comecar_pesquisa(token); time.sleep(8)
@@ -422,6 +434,9 @@ if quem:
     como_o_app(f"kill -9 {pid_programa()}"); ok("com a janela aberta, o programa liga de novo sozinho", esperar("parou no meio", 40)); foto("parou_no_meio")
     print("   ", [n for n, _, _ in nos() if "parou no meio" in n][:1])
     ok("não sobra um aviso de pesquisa que já não existe", not aviso_na_barra() and not em_primeiro_plano(), aviso_na_barra())
+    sh(f"dumpsys deviceidle whitelist -{PACOTE}"); comecar_pesquisa(pegar_token())  # como se a pessoa não tivesse permitido o segundo plano
+    ok("depois de parar no meio, pede o segundo plano de novo", esperar("run in background", 20) or achar("Let app always")); tocar("Allow", exato=True, t=5); time.sleep(2)
+    ok("e o Android guarda a permissão", PACOTE in sh("dumpsys deviceidle whitelist"))
 
     print("   -- muito tempo depois de terminar (o programa se desliga sozinho)")
     usar_internet_falsa("40"); abrir(); tela_do_programa(); token = pegar_token(); internet_falsa.LENTIDAO_IA["s"] = 0.3; comecar_pesquisa(token); time.sleep(1)
