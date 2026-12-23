@@ -8,10 +8,7 @@ sys.path.insert(0, os.getcwd())
 try:
     import servico_original as servico  # no Android: o servico.py do app, guardado com outro nome
 except ImportError:
-    try:
-        import servico
-    except ImportError:
-        servico = None  # APK antigo, em que o programa rodava junto com a janela
+    import servico
 import anthropic
 import pesquisador as p
 
@@ -33,9 +30,4 @@ p.host_publico = lambda host: True
 p.LEITURA_PAUSA_ENTRE_PEDIDOS = 0.05
 if ajuste("inatividade.txt"):  # segundos sem uso até o programa se desligar (de verdade são 20 minutos)
     p.INATIVIDADE_LIMITE, p.VIGIA_INTERVALO = float(ajuste("inatividade.txt")), 5
-if servico:
-    servico.principal()
-import main_original
-main_original.preparar_para_o_celular()
-p.main(argv=[])
-os._exit(0)
+servico.principal()
