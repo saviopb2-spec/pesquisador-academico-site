@@ -2,7 +2,6 @@ package com.saviopb2.pesquisadoracademico;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Context;
@@ -72,12 +71,16 @@ public final class Janela {
         });
     }
 
-    public static void tirarAviso(Context tela) {
-        ((NotificationManager) tela.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(ServicoComAviso.AVISO);
-    }
-
-    /** Fecha a janela e tira o app da lista de recentes. */
-    public static void fechar(final Activity tela) {
+    /** Solta o serviço (senão o Android o liga de novo para a janela que está saindo), fecha e tira o app dos recentes. */
+    public static synchronized void fechar(final Activity tela) {
+        if (ligacao != null) {
+            try {
+                tela.unbindService(ligacao);
+            } catch (IllegalArgumentException erro) {
+                Log.w("pesquisa", "O serviço já estava solto: " + erro);
+            }
+            ligacao = null;
+        }
         tela.runOnUiThread(new Runnable() {
             @Override
             public void run() {
